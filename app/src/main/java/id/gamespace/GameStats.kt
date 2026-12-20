@@ -11,6 +11,8 @@ object GameStats {
     private var layer: String? = null
     private var layerPkg: String? = null
     private var fpsFails = 0
+    private var lastFc = -1L
+    private var lastFcAt = 0L
 
     fun read(c: Context, pkg: String): String {
         val bi = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -45,32 +47,92 @@ object GameStats {
         return max
     }
 
-    /** FPS dari SurfaceFlinger. Best-effort: di sebagian ROM/Android versi baru bisa kosong. */
+    /** Layer milik game, yang paling mungkin berisi frame game (SurfaceView/BLAST lebih dulu). */
+    private fun candidates(pkg: String): List<String> {
+        val lines = RootShell.run("dumpsys SurfaceFlinger --list | grep -F $pkg")
+            .lines().map { it.trim() }
+            .filter { it.isNotEmpty() && !it.contains("Background for") }
+        return lines.sortedBy { l ->
+            when {
+                l.startsWith("SurfaceView[") && l.contains("BLAST") -> 0
+                l.startsWith("SurfaceView[") -> 1
+                l.contains("BLAST") -> 2
+                else -> 3
+            }
+        }
+    }
+
+    private fun frameTimes(layer: String): List<Long> {
+        val out = RootShell.run("dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
+        return out.lines().drop(1).mapNotNull { row ->
+            val p = row.trim().split(Regex("\\s+"))
+            if (p.size < 3) return@mapNotNull null
+            for (i in intArrayOf(1, 2, 0)) {
+                val v = p[i].toLongOrNull()
+                if (v != null && v > 0L && v != Long.MAX_VALUE) return@mapNotNull v
+            }
+            null
+        }.sorted()
+    }
+
+    private fun calc(times: List<Long>): Double? {
+        if (times.size < 2) return null
+        val last = times.last()
+        val recent = times.filter { it >= last - 1_000_000_000L }
+        if (recent.size < 2) return 0.0
+        val span = (recent.last() - recent.first()).coerceAtLeast(1L)
+        return (recent.size - 1) * 1_000_000_000.0 / span
+    }
+
+    /** FPS dari SurfaceFlinger. Bila gagal, tampilkan alasan singkat supaya mudah dilaporkan. */
     private fun fps(pkg: String): String {
         if (!ID_RE.matches(pkg)) return "-"
-        if (layer == null || layerPkg != pkg) {
-            val lines = RootShell.run("dumpsys SurfaceFlinger --list | grep $pkg")
-                .lines().map { it.trim() }.filter { it.isNotEmpty() }
-            layer = lines.firstOrNull { it.contains("SurfaceView") } ?: lines.firstOrNull()
+        if (layerPkg != pkg) {
+            layer = null
             layerPkg = pkg
             fpsFails = 0
         }
-        val l = layer ?: return "-"
-        val out = RootShell.run("dumpsys SurfaceFlinger --latency '${l.replace("'", "")}'")
-        val times = out.lines().drop(1).mapNotNull { row ->
-            val p = row.trim().split(Regex("\\s+"))
-            if (p.size < 3) null else p[1].toLongOrNull()
-        }.filter { it > 0L && it != Long.MAX_VALUE }.sorted()
-
-        if (times.size < 2) {
-            if (++fpsFails >= 3) layer = null // cari layer lagi
-            return "-"
+        if (layer == null) {
+            val cands = candidates(pkg)
+            if (cands.isEmpty()) return fallbackFps("no layer")
+            var best = cands.first()
+            var bestN = -1
+            for (c in cands.take(6)) {
+                val t = frameTimes(c)
+                val n = if (t.isEmpty()) 0 else t.count { it >= t.last() - 1_000_000_000L }
+                if (n > bestN) {
+                    bestN = n
+                    best = c
+                }
+            }
+            layer = best
         }
-        val last = times.last()
-        val recent = times.filter { it >= last - 1_000_000_000L }
-        if (recent.size < 2) return "0"
-        val span = (recent.last() - recent.first()).coerceAtLeast(1L)
-        val f = (recent.size - 1) * 1_000_000_000.0 / span
-        return "%.0f".format(f)
+        val l = layer ?: return fallbackFps("no layer")
+        val f = calc(frameTimes(l))
+        if (f == null) {
+            if (++fpsFails >= 3) layer = null // cari layer lagi
+            return fallbackFps("no data")
+        }
+        fpsFails = 0
+        return String.format("%.0f", f)
+    }
+
+    /** Cadangan: penghitung frame global SurfaceFlinger (perkiraan, bukan per-layer). */
+    private fun fallbackFps(reason: String): String {
+        val out = RootShell.run("service call SurfaceFlinger 1013")
+        val m = Regex("Parcel\\(([0-9a-fA-F]+) ([0-9a-fA-F]+)").find(out)
+        val fc = m?.groupValues?.get(2)?.toLongOrNull(16)
+        val now = System.nanoTime()
+        if (fc != null) {
+            var result: String? = null
+            if (lastFc >= 0 && now > lastFcAt && fc >= lastFc) {
+                val f = (fc - lastFc) * 1_000_000_000.0 / (now - lastFcAt)
+                if (f <= 240.0) result = "~" + String.format("%.0f", f)
+            }
+            lastFc = fc
+            lastFcAt = now
+            if (result != null) return result
+        }
+        return "- ($reason)"
     }
 }

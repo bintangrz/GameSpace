@@ -166,34 +166,117 @@ object GameMode {
             "freeform_window_management = ${g("freeform_window_management")}"
     }
 
-    /** Buka app sebagai jendela freeform, lalu coba atur ukuran/posisinya (best-effort). */
-    fun launchFloating(c: Context, pkg: String) {
-        if (!ID_RE.matches(pkg)) return
-        if (RootShell.run("settings get global enable_freeform_support") != "1") enableFreeform()
-        val comp = c.packageManager.getLaunchIntentForPackage(pkg)
-            ?.component?.flattenToShortString() ?: return
-        RootShell.run("am start -n $comp --windowingMode 5")
+    class FloatResult(val taskId: Int?, val bounds: Rect, val message: String)
 
+    private class TaskInfo(val id: Int, val bounds: Rect?, val visible: Boolean?)
+
+    fun screenBounds(c: Context): Rect {
         val wm = c.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val bounds = if (Build.VERSION.SDK_INT >= 30) {
-            wm.maximumWindowMetrics.bounds
+        return if (Build.VERSION.SDK_INT >= 30) {
+            Rect(wm.maximumWindowMetrics.bounds)
         } else {
             val dm = c.resources.displayMetrics
             Rect(0, 0, dm.widthPixels, dm.heightPixels)
         }
-        val w = bounds.width()
-        val h = bounds.height()
-        val l = (w * 0.50).toInt()
-        val t = (h * 0.12).toInt()
-        val r = (w * 0.97).toInt()
-        val b = (h * 0.88).toInt()
+    }
 
-        Thread.sleep(900)
-        val dump = RootShell.run("dumpsys activity activities | grep -E 'Task\\{.*$pkg'")
-        val id = dump.lines()
-            .mapNotNull { Regex("Task\\{[0-9a-f]+ #(\\d+)").find(it)?.groupValues?.get(1) }
-            .firstOrNull() ?: return
-        RootShell.run("am task resize $id $l,$t,$r,$b")
+    /** Cari task milik [pkg] di dumpsys: id, ukuran jendela, dan apakah terlihat. */
+    private fun findTask(pkg: String): TaskInfo? {
+        val lines = RootShell.run("dumpsys activity activities").lines()
+        val re = Regex("Task\\{[0-9a-f]+ #(\\d+)[^}]*:" + Regex.escape(pkg))
+        val boundsA = Regex("bounds=\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]")
+        val boundsB = Regex("mBounds=Rect\\((\\d+), (\\d+) - (\\d+), (\\d+)\\)")
+        var pick = -1
+        var pickId = 0
+        for ((i, l) in lines.withIndex()) {
+            val m = re.find(l) ?: continue
+            if (pick < 0 || (l.contains("freeform") && !lines[pick].contains("freeform"))) {
+                pick = i
+                pickId = m.groupValues[1].toInt()
+            }
+        }
+        if (pick < 0) return null
+        var rect: Rect? = null
+        for (j in pick until minOf(lines.size, pick + 30)) {
+            val m = boundsA.find(lines[j]) ?: boundsB.find(lines[j]) ?: continue
+            val r = Rect(
+                m.groupValues[1].toInt(), m.groupValues[2].toInt(),
+                m.groupValues[3].toInt(), m.groupValues[4].toInt()
+            )
+            if (r.width() > 0 && r.height() > 0) {
+                rect = r
+                break
+            }
+        }
+        val line = lines[pick]
+        val vis = when {
+            line.contains("visible=true") -> true
+            line.contains("visible=false") -> false
+            else -> null
+        }
+        return TaskInfo(pickId, rect, vis)
+    }
+
+    /** Atur ukuran/posisi task. Mencoba dua format argumen `am task resize`. */
+    fun resizeTask(id: Int, r: Rect): Boolean {
+        fun bad(o: String) = o.contains("Exception", true) || o.contains("Error", true) ||
+            o.contains("usage", true) || o.contains("Unknown", true)
+        var out = RootShell.run("am task resize $id ${r.left} ${r.top} ${r.right} ${r.bottom} 2>&1")
+        if (bad(out)) {
+            out = RootShell.run("am task resize $id ${r.left},${r.top},${r.right},${r.bottom} 2>&1")
+        }
+        return !bad(out)
+    }
+
+    /** Kirim BACK ke jendela itu. True bila jendela sudah tidak terlihat. */
+    fun closeTask(pkg: String, id: Int): Boolean {
+        RootShell.run("am task focus $id 2>&1; input keyevent 4")
+        Thread.sleep(700)
+        val t = findTask(pkg)
+        return t == null || t.visible == false
+    }
+
+    fun forceClose(pkg: String) {
+        if (ID_RE.matches(pkg)) RootShell.run("am force-stop $pkg")
+    }
+
+    /** Buka app sebagai jendela freeform, atur ukurannya, dan kembalikan task id + ukuran aktual. */
+    fun launchFloating(c: Context, pkg: String): FloatResult {
+        val s = screenBounds(c)
+        val w = s.width()
+        val h = s.height()
+        val want = if (w >= h) {
+            Rect((w * 0.52).toInt(), (h * 0.10).toInt(), (w * 0.97).toInt(), (h * 0.90).toInt())
+        } else {
+            Rect((w * 0.08).toInt(), (h * 0.45).toInt(), (w * 0.92).toInt(), (h * 0.92).toInt())
+        }
+        if (!ID_RE.matches(pkg)) return FloatResult(null, want, "Nama paket tidak valid")
+        if (RootShell.run("settings get global enable_freeform_support") != "1") enableFreeform()
+        val comp = c.packageManager.getLaunchIntentForPackage(pkg)
+            ?.component?.flattenToShortString()
+            ?: return FloatResult(null, want, "App tidak bisa dibuka")
+
+        val out = RootShell.run("am start -n $comp --windowingMode 5 2>&1")
+        if (out.contains("Error", true) || out.contains("Exception", true)) {
+            return FloatResult(null, want, "Gagal membuka: " + out.lines().last().take(80))
+        }
+        var info: TaskInfo? = null
+        for (i in 0 until 8) {
+            Thread.sleep(500)
+            info = findTask(pkg)
+            if (info != null) break
+        }
+        val t = info ?: return FloatResult(
+            null, want, "Jendela terbuka, tapi task tidak ditemukan (tanpa tombol kontrol)"
+        )
+        val ok = resizeTask(t.id, want)
+        Thread.sleep(300)
+        val real = findTask(pkg)?.bounds
+        return FloatResult(
+            t.id,
+            real ?: want,
+            if (ok) "ok" else "Jendela terbuka, ukuran tidak bisa diatur"
+        )
     }
 
     // ---------- Screenshot (root) ----------

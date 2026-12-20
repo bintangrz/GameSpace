@@ -28,6 +28,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var stats: TextView? = null
     private var gestureBtn: TextView? = null
     private var dndBtn: TextView? = null
+    private var floatControls: FloatControls? = null
 
     private fun params(w: Int, h: Int, x: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
@@ -67,12 +68,12 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             setTextColor(Color.WHITE)
             textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(8))
+            setPadding(ctx.dp(8), ctx.dp(5), ctx.dp(8), ctx.dp(5))
             background = round(Color.rgb(58, 62, 82), 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = ctx.dp(6) }
+            ).apply { topMargin = ctx.dp(4) }
             setOnClickListener { onClick(this) }
         }
 
@@ -89,7 +90,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
 
         val p = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ctx.dp(12), ctx.dp(12), ctx.dp(12), ctx.dp(12))
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
             background = round(Color.argb(235, 20, 22, 30), 14)
         }
         val st = TextView(ctx).apply {
@@ -137,7 +138,16 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 floatBox.addView(chip(label) {
                     hidePanel()
                     bg {
-                        GameMode.launchFloating(ctx, fp)
+                        val res = GameMode.launchFloating(ctx, fp)
+                        main.post {
+                            floatControls?.hide()
+                            floatControls = null
+                            val id = res.taskId
+                            if (id != null) {
+                                floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
+                            }
+                        }
+                        if (res.message != "ok") toast(res.message)
                     }
                 })
             }
@@ -174,7 +184,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         dndBtn?.text = dndLabel()
         gestureBtn?.text = gestureLabel()
         try {
-            wm.addView(p, params(ctx.dp(170), WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(18)))
+            wm.addView(p, params(ctx.dp(140), WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(18)))
             panelShown = true
         } catch (e: Exception) {
         }
@@ -195,6 +205,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     }
 
     fun hide() {
+        floatControls?.hide()
+        floatControls = null
         hidePanel()
         try {
             handleView?.let { wm.removeView(it) }
