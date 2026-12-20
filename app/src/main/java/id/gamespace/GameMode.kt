@@ -135,12 +135,37 @@ object GameMode {
             RootShell.run("cmd overlay enable-exclusive --category $NAV3")
             Prefs.setBool(c, "nav_on", true)
         } else if (!on && flag) {
-            val id = Prefs.str(c, "saved_nav")
-            if (id != null && ID_RE.matches(id)) {
-                RootShell.run("cmd overlay enable-exclusive --category $id")
-            }
+            val saved = Prefs.str(c, "saved_nav")
+            val target = if (saved != null && ID_RE.matches(saved)) saved else NAV_GESTURAL
+            setNav(target)
             Prefs.setBool(c, "nav_on", false)
         }
+    }
+
+    private const val NAV_GESTURAL = "com.android.internal.systemui.navbar.gestural"
+
+    /** Navigasi yang sedang aktif (nama overlay), atau "?" bila tidak terbaca. */
+    fun currentNav(): String =
+        RootShell.run("cmd overlay list | grep navbar").lines()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("[x]") }
+            ?.removePrefix("[x]")?.trim() ?: "?"
+
+    /** Aktifkan overlay navigasi [id] dan pastikan benar-benar aktif (coba dua format perintah). */
+    private fun setNav(id: String) {
+        if (!ID_RE.matches(id)) return
+        RootShell.run("cmd overlay enable-exclusive --category $id")
+        if (currentNav() != id) {
+            RootShell.run("cmd overlay enable-exclusive --user 0 --category $id")
+        }
+    }
+
+    /** Tombol darurat: kembalikan navigasi gesture apa pun kondisinya. */
+    @Synchronized
+    fun forceGestureNav(c: Context): String {
+        setNav(NAV_GESTURAL)
+        Prefs.setBool(c, "nav_on", false)
+        return currentNav()
     }
 
     // ---------- Jendela mengambang (freeform, root) ----------

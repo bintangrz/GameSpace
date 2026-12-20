@@ -68,6 +68,8 @@ class GameMonitorService : Service() {
         }
         thread = HandlerThread("gs-monitor").also { it.start() }
         handler = Handler(thread.looper)
+        // Pulihkan sisa pengaturan bila service sebelumnya mati saat mode game aktif.
+        handler.post { GameMode.exit(applicationContext) }
         handler.post(tick)
     }
 

@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         root.addView(switchRow("Jangan Ganggu: blokir notifikasi & panggilan", Prefs.DND, true))
         root.addView(switchRow("Boost performa (bersihkan RAM, governor)", Prefs.BOOST, true))
         root.addView(switchRow("Kunci gesture tepi (swipe back)", Prefs.EDGE, true))
-        root.addView(switchRow("Kunci gesture total (ganti ke 3 tombol)", Prefs.NAV3, false))
+        root.addView(switchRow("Kunci total: pindah ke 3 tombol saat main (opsional)", Prefs.NAV3, false))
         root.addView(switchRow("Sidebar overlay saat main", Prefs.OVERLAY, true))
 
         root.addView(section("Jendela mengambang"))
@@ -146,7 +146,14 @@ class MainActivity : Activity() {
         root.addView(button("Pulihkan pengaturan (reset mode game)") {
             Thread {
                 GameMode.exit(this)
-                runOnUiThread { toast("Pengaturan asli dipulihkan") }
+                val nav = GameMode.currentNav().substringAfterLast('.')
+                runOnUiThread { toast("Dipulihkan. Navigasi aktif: $nav") }
+            }.start()
+        })
+        root.addView(button("Kembalikan navigasi gesture (darurat)") {
+            Thread {
+                val nav = GameMode.forceGestureNav(this).substringAfterLast('.')
+                runOnUiThread { toast("Navigasi aktif: $nav") }
             }.start()
         })
 
