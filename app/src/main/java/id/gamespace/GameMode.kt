@@ -191,7 +191,7 @@ object GameMode {
             "freeform_window_management = ${g("freeform_window_management")}"
     }
 
-    class FloatResult(val taskId: Int?, val bounds: Rect, val message: String)
+    class FloatResult(val taskId: Int?, val bounds: Rect, val message: String, val native: Boolean = false)
 
     private class TaskInfo(val id: Int, val bounds: Rect?, val visible: Boolean?)
 
@@ -294,13 +294,27 @@ object GameMode {
         val t = info ?: return FloatResult(
             null, want, "Jendela terbuka, tapi task tidak ditemukan (tanpa tombol kontrol)"
         )
+        val native = Prefs.bool(c, Prefs.NATIVE_DECOR, false)
+        if (native) {
+            // Minta shell sistem memasang caption bar bawaan (desktop windowing), seperti menu "Format bebas".
+            var o = RootShell.run(
+                "dumpsys activity service SystemUIService WMShell desktopmode moveToDesktop ${t.id} 2>&1"
+            )
+            if (o.contains("Unknown", true) || o.contains("Invalid", true) || o.contains("Usage", true)) {
+                o = RootShell.run(
+                    "dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk ${t.id} 0 2>&1"
+                )
+            }
+            Thread.sleep(600)
+        }
         val ok = resizeTask(t.id, want)
         Thread.sleep(300)
         val real = findTask(pkg)?.bounds
         return FloatResult(
             t.id,
             real ?: want,
-            if (ok) "ok" else "Jendela terbuka, ukuran tidak bisa diatur"
+            if (ok || native) "ok" else "Jendela terbuka, ukuran tidak bisa diatur",
+            native
         )
     }
 

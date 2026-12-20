@@ -135,6 +135,7 @@ class MainActivity : Activity() {
             }.start()
         })
 
+        root.addView(switchRow("Pakai caption bawaan sistem (eksperimental)", Prefs.NATIVE_DECOR, false))
         root.addView(button("Cek & tes freeform") {
             Thread {
                 val rep = GameMode.freeformReport()

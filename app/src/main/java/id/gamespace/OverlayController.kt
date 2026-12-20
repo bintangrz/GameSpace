@@ -147,7 +147,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                             floatControls?.hide()
                             floatControls = null
                             val id = res.taskId
-                            if (id != null) {
+                            if (id != null && !res.native) {
                                 floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
                             }
                         }
