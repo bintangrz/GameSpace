@@ -121,7 +121,7 @@ class MainActivity : Activity() {
         root.addView(switchRow("Kunci gesture tepi (swipe back)", Prefs.EDGE, true) { on ->
             if (!on) Thread { GameMode.lockEdge(this, false) }.start()
         })
-        root.addView(switchRow("Kunci home/recents (pakai 3 tombol selama main)", Prefs.NAV3, false) { on ->
+        root.addView(switchRow("Kunci home/recents (pakai 3 tombol selama main)", Prefs.NAV3, true) { on ->
             if (!on) Thread { GameMode.lockNav(this, false) }.start()
         })
         root.addView(switchRow("Sidebar overlay saat main", Prefs.OVERLAY, true))
@@ -135,7 +135,6 @@ class MainActivity : Activity() {
             }.start()
         })
 
-        root.addView(switchRow("Pakai caption bawaan sistem (eksperimental)", Prefs.NATIVE_DECOR, false))
         root.addView(button("Cek & tes freeform") {
             Thread {
                 val rep = GameMode.freeformReport()

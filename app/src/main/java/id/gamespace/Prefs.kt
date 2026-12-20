@@ -10,7 +10,6 @@ object Prefs {
     const val EDGE = "opt_edge"
     const val NAV3 = "opt_nav3"
     const val OVERLAY = "opt_overlay"
-    const val NATIVE_DECOR = "opt_native_decor"
     const val GAMES_INIT = "games_init"
     private const val GAMES = "games"
 

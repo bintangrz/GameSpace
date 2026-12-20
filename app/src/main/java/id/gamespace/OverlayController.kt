@@ -114,7 +114,10 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             bg {
                 val lock = !GameMode.isEdgeLocked(ctx)
                 GameMode.lockEdge(ctx, lock)
-                if (Prefs.bool(ctx, Prefs.NAV3, false)) GameMode.lockNav(ctx, lock)
+                if (Prefs.bool(ctx, Prefs.NAV3, true)) {
+                    val ok = GameMode.lockNav(ctx, lock)
+                    if (!ok) toast("Gagal ganti navigasi. Tekan Pulihkan di Game Space bila perlu")
+                }
                 main.post { v.text = gestureLabel() }
             }
         }
@@ -147,7 +150,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                             floatControls?.hide()
                             floatControls = null
                             val id = res.taskId
-                            if (id != null && !res.native) {
+                            if (id != null) {
                                 floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
                             }
                         }

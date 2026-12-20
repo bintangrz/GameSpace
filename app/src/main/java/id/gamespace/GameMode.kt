@@ -24,7 +24,7 @@ object GameMode {
         if (Prefs.bool(c, Prefs.DND, true)) setDnd(c, true)
         if (Prefs.bool(c, Prefs.BOOST, true)) boost(c, pkg, true)
         if (Prefs.bool(c, Prefs.EDGE, true)) lockEdge(c, true)
-        if (Prefs.bool(c, Prefs.NAV3, false)) lockNav(c, true)
+        if (Prefs.bool(c, Prefs.NAV3, true)) lockNav(c, true)
     }
 
     @Synchronized
@@ -119,30 +119,17 @@ object GameMode {
         }
     }
 
-    /** Ganti ke navigasi 3 tombol selama main supaya swipe dari bawah/tepi tidak aktif sama sekali. */
-    @Synchronized
-    fun lockNav(c: Context, on: Boolean) {
-        val flag = Prefs.bool(c, "nav_on")
-        if (on && !flag) {
-            val cur = RootShell.run("cmd overlay list | grep navbar")
-                .lines()
-                .map { it.trim() }
-                .firstOrNull { it.startsWith("[x]") }
-                ?.removePrefix("[x]")
-                ?.trim()
-            if (cur == null || cur == NAV3 || !ID_RE.matches(cur)) return
-            Prefs.setStr(c, "saved_nav", cur)
-            RootShell.run("cmd overlay enable-exclusive --category $NAV3")
-            Prefs.setBool(c, "nav_on", true)
-        } else if (!on && flag) {
-            val saved = Prefs.str(c, "saved_nav")
-            val target = if (saved != null && ID_RE.matches(saved)) saved else NAV_GESTURAL
-            setNav(target)
-            Prefs.setBool(c, "nav_on", false)
-        }
-    }
-
     private const val NAV_GESTURAL = "com.android.internal.systemui.navbar.gestural"
+    private const val NAV_2BTN = "com.android.internal.systemui.navbar.twobutton"
+
+    /** Mode navigasi: "0" = 3 tombol, "1" = 2 tombol, "2" = gesture. */
+    fun navMode(): String = RootShell.run("settings get secure navigation_mode").trim()
+
+    private fun navIdForMode(mode: String): String = when (mode) {
+        "0" -> NAV3
+        "1" -> NAV_2BTN
+        else -> NAV_GESTURAL
+    }
 
     /** Navigasi yang sedang aktif (nama overlay), atau "?" bila tidak terbaca. */
     fun currentNav(): String =
@@ -151,13 +138,51 @@ object GameMode {
             .firstOrNull { it.startsWith("[x]") }
             ?.removePrefix("[x]")?.trim() ?: "?"
 
-    /** Aktifkan overlay navigasi [id] dan pastikan benar-benar aktif (coba dua format perintah). */
-    private fun setNav(id: String) {
-        if (!ID_RE.matches(id)) return
-        RootShell.run("cmd overlay enable-exclusive --category $id")
-        if (currentNav() != id) {
-            RootShell.run("cmd overlay enable-exclusive --user 0 --category $id")
+    /** Aktifkan overlay navigasi [id]; coba beberapa format perintah dan cek hasilnya. */
+    private fun setNav(id: String): Boolean {
+        if (!ID_RE.matches(id)) return false
+        val want = when (id) {
+            NAV3 -> "0"
+            NAV_2BTN -> "1"
+            else -> "2"
         }
+        val cmds = listOf(
+            "cmd overlay enable-exclusive --category $id",
+            "cmd overlay enable-exclusive --user 0 --category $id",
+            "cmd overlay enable --user 0 $id"
+        )
+        for (cmd in cmds) {
+            RootShell.run(cmd)
+            for (i in 0 until 4) {
+                Thread.sleep(300)
+                if (navMode() == want || currentNav() == id) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Pindah ke navigasi 3 tombol selama main: tombol home/recents tersembunyi di game layar penuh,
+     * jadi swipe tidak sengaja tidak bisa keluar dari game. Mengembalikan false bila gagal berpindah.
+     */
+    @Synchronized
+    fun lockNav(c: Context, on: Boolean): Boolean {
+        val flag = Prefs.bool(c, "nav_on")
+        if (on && !flag) {
+            val before = navMode()
+            if (before == "0") return true // sudah 3 tombol, tidak ada yang perlu dipulihkan
+            Prefs.setStr(c, "saved_nav", navIdForMode(before))
+            val ok = setNav(NAV3)
+            if (ok) Prefs.setBool(c, "nav_on", true)
+            return ok
+        } else if (!on && flag) {
+            val saved = Prefs.str(c, "saved_nav")
+            val target = if (saved != null && ID_RE.matches(saved)) saved else NAV_GESTURAL
+            val ok = setNav(target)
+            if (ok) Prefs.setBool(c, "nav_on", false)
+            return ok
+        }
+        return true
     }
 
     /** Tombol darurat: kembalikan navigasi gesture apa pun kondisinya. */
@@ -191,7 +216,7 @@ object GameMode {
             "freeform_window_management = ${g("freeform_window_management")}"
     }
 
-    class FloatResult(val taskId: Int?, val bounds: Rect, val message: String, val native: Boolean = false)
+    class FloatResult(val taskId: Int?, val bounds: Rect, val message: String)
 
     private class TaskInfo(val id: Int, val bounds: Rect?, val visible: Boolean?)
 
@@ -294,27 +319,13 @@ object GameMode {
         val t = info ?: return FloatResult(
             null, want, "Jendela terbuka, tapi task tidak ditemukan (tanpa tombol kontrol)"
         )
-        val native = Prefs.bool(c, Prefs.NATIVE_DECOR, false)
-        if (native) {
-            // Minta shell sistem memasang caption bar bawaan (desktop windowing), seperti menu "Format bebas".
-            var o = RootShell.run(
-                "dumpsys activity service SystemUIService WMShell desktopmode moveToDesktop ${t.id} 2>&1"
-            )
-            if (o.contains("Unknown", true) || o.contains("Invalid", true) || o.contains("Usage", true)) {
-                o = RootShell.run(
-                    "dumpsys activity service SystemUIService WMShell desktopmode moveTaskToDesk ${t.id} 0 2>&1"
-                )
-            }
-            Thread.sleep(600)
-        }
         val ok = resizeTask(t.id, want)
         Thread.sleep(300)
         val real = findTask(pkg)?.bounds
         return FloatResult(
             t.id,
             real ?: want,
-            if (ok || native) "ok" else "Jendela terbuka, ukuran tidak bisa diatur",
-            native
+            if (ok) "ok" else "Jendela terbuka, ukuran tidak bisa diatur"
         )
     }
 
