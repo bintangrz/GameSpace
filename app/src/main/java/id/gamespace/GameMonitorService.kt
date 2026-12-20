@@ -99,7 +99,7 @@ class GameMonitorService : Service() {
         } else {
             if (f == cur) {
                 outCount = 0
-            } else if (f == null || f in IGNORE || f == packageName ||
+            } else if (f == null || f in IGNORE ||
                 f in Prefs.floatApps(this)
             ) {
                 // shade notifikasi / layar mati: tetap di mode game

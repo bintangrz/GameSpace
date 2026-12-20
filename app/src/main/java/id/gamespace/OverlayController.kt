@@ -1,5 +1,7 @@
 package id.gamespace
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -110,7 +112,9 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         gestureBtn = chip(gestureLabel()) { v ->
             bg {
-                GameMode.lockEdge(ctx, !GameMode.isEdgeLocked(ctx))
+                val lock = !GameMode.isEdgeLocked(ctx)
+                GameMode.lockEdge(ctx, lock)
+                if (Prefs.bool(ctx, Prefs.NAV3, false)) GameMode.lockNav(ctx, lock)
                 main.post { v.text = gestureLabel() }
             }
         }
@@ -168,6 +172,17 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 Thread.sleep(400)
                 GameMode.screenshot()
                 toast("Tersimpan di Pictures/GameSpace")
+            }
+        })
+        p.addView(chip("Diagnostik FPS") {
+            hidePanel()
+            bg {
+                val txt = GameStats.debug(pkg)
+                main.post {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("gamespace-fps", txt))
+                    Toast.makeText(ctx, "Diagnostik FPS disalin ke clipboard", Toast.LENGTH_LONG).show()
+                }
             }
         })
         p.addView(chip("Tutup") { hidePanel() })

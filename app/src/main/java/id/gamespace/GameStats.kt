@@ -37,7 +37,7 @@ object GameStats {
     }
 
     private fun cpuTemp(): Double {
-        val out = RootShell.run("cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null")
+        val out = RootShell.runStats("cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null")
         var max = 0.0
         for (l in out.lines()) {
             val v = l.trim().toDoubleOrNull() ?: continue
@@ -49,7 +49,7 @@ object GameStats {
 
     /** Layer milik game, yang paling mungkin berisi frame game (SurfaceView/BLAST lebih dulu). */
     private fun candidates(pkg: String): List<String> {
-        val lines = RootShell.run("dumpsys SurfaceFlinger --list | grep -F $pkg")
+        val lines = RootShell.runStats("dumpsys SurfaceFlinger --list | grep -F $pkg")
             .lines().map { it.trim() }
             .filter { it.isNotEmpty() && !it.contains("Background for") }
         return lines.sortedBy { l ->
@@ -63,7 +63,7 @@ object GameStats {
     }
 
     private fun frameTimes(layer: String): List<Long> {
-        val out = RootShell.run("dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
+        val out = RootShell.runStats("dumpsys SurfaceFlinger --latency '${layer.replace("'", "")}'")
         return out.lines().drop(1).mapNotNull { row ->
             val p = row.trim().split(Regex("\\s+"))
             if (p.size < 3) return@mapNotNull null
@@ -119,7 +119,7 @@ object GameStats {
 
     /** Cadangan: penghitung frame global SurfaceFlinger (perkiraan, bukan per-layer). */
     private fun fallbackFps(reason: String): String {
-        val out = RootShell.run("service call SurfaceFlinger 1013")
+        val out = RootShell.runStats("service call SurfaceFlinger 1013")
         val m = Regex("Parcel\\(([0-9a-fA-F]+) ([0-9a-fA-F]+)").find(out)
         val fc = m?.groupValues?.get(2)?.toLongOrNull(16)
         val now = System.nanoTime()
@@ -134,5 +134,27 @@ object GameStats {
             if (result != null) return result
         }
         return "- ($reason)"
+    }
+
+    /** Teks diagnostik FPS untuk dilaporkan (disalin ke clipboard lewat overlay). */
+    fun debug(pkg: String): String {
+        if (!ID_RE.matches(pkg)) return "pkg tidak valid"
+        val sb = StringBuilder()
+        sb.append("pkg=$pkg\n")
+        sb.append("android=${RootShell.runStats("getprop ro.build.version.release")} ")
+        sb.append("sdk=${RootShell.runStats("getprop ro.build.version.sdk")}\n")
+        sb.append("id=${RootShell.runStats("id")}\n")
+        sb.append("--- layers (grep pkg) ---\n")
+        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --list | grep -F $pkg")).append('\n')
+        for (cand in candidates(pkg).take(4)) {
+            val name = cand.replace("'", "")
+            sb.append("--- latency $name ---\n")
+            sb.append(RootShell.runStats("dumpsys SurfaceFlinger --latency '$name' | head -6")).append('\n')
+        }
+        sb.append("--- frame counter ---\n")
+        sb.append(RootShell.runStats("service call SurfaceFlinger 1013")).append('\n')
+        sb.append("--- first layers ---\n")
+        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --list | head -12"))
+        return sb.toString()
     }
 }

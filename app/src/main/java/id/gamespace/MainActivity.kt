@@ -112,10 +112,18 @@ class MainActivity : Activity() {
         root.addView(switchRow("Game Space aktif (service)", Prefs.ENABLED, false) { on ->
             if (on) GameMonitorService.start(this) else GameMonitorService.stop(this)
         })
-        root.addView(switchRow("Jangan Ganggu: blokir notifikasi & panggilan", Prefs.DND, true))
-        root.addView(switchRow("Boost performa (bersihkan RAM, governor)", Prefs.BOOST, true))
-        root.addView(switchRow("Kunci gesture tepi (swipe back)", Prefs.EDGE, true))
-        root.addView(switchRow("Kunci total: pindah ke 3 tombol saat main (opsional)", Prefs.NAV3, false))
+        root.addView(switchRow("Jangan Ganggu: blokir notifikasi & panggilan", Prefs.DND, true) { on ->
+            if (!on) Thread { GameMode.setDnd(this, false) }.start()
+        })
+        root.addView(switchRow("Boost performa (bersihkan RAM, governor)", Prefs.BOOST, true) { on ->
+            if (!on) Thread { GameMode.boost(this, "", false) }.start()
+        })
+        root.addView(switchRow("Kunci gesture tepi (swipe back)", Prefs.EDGE, true) { on ->
+            if (!on) Thread { GameMode.lockEdge(this, false) }.start()
+        })
+        root.addView(switchRow("Kunci home/recents (pakai 3 tombol selama main)", Prefs.NAV3, false) { on ->
+            if (!on) Thread { GameMode.lockNav(this, false) }.start()
+        })
         root.addView(switchRow("Sidebar overlay saat main", Prefs.OVERLAY, true))
 
         root.addView(section("Jendela mengambang"))

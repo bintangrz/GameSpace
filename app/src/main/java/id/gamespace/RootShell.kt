@@ -3,11 +3,8 @@ package id.gamespace
 import java.io.BufferedReader
 import java.io.BufferedWriter
 
-/**
- * Satu sesi `su` yang dipakai ulang supaya tidak spawn proses root tiap detik.
- * Jangan dipanggil dari main thread.
- */
-object RootShell {
+/** Satu sesi `su` yang dipakai ulang supaya tidak spawn proses root tiap perintah. */
+class RootSession {
     private var process: Process? = null
     private var writer: BufferedWriter? = null
     private var reader: BufferedReader? = null
@@ -63,5 +60,18 @@ object RootShell {
         }
     }
 
+}
+
+/**
+ * Dua sesi terpisah: [run] untuk aksi pengguna (cepat), [runStats] untuk polling statistik
+ * yang berat (FPS, suhu), supaya klik tombol tidak antre di belakang dumpsys.
+ * Jangan dipanggil dari main thread.
+ */
+object RootShell {
+    private val actions = RootSession()
+    private val stats = RootSession()
+
+    fun run(cmd: String): String = actions.run(cmd)
+    fun runStats(cmd: String): String = stats.run(cmd)
     fun isRoot(): Boolean = run("id -u") == "0"
 }
