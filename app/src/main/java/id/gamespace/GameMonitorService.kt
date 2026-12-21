@@ -48,8 +48,9 @@ class GameMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         val nm = getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("gamespace")
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Game Space", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, "Game Space (latar)", NotificationManager.IMPORTANCE_MIN)
         )
         val pi = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -157,7 +158,7 @@ class GameMonitorService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "gamespace"
+        const val CHANNEL = "gamespace_min"
         private val IGNORE = setOf("com.android.systemui")
 
         fun start(c: Context) {

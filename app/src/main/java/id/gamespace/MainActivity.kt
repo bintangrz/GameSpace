@@ -158,6 +158,14 @@ class MainActivity : Activity() {
                 runOnUiThread { toast("Dipulihkan. Navigasi aktif: $nav") }
             }.start()
         })
+        root.addView(button("Sembunyikan notifikasi Game Space") {
+            startActivity(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, GameMonitorService.CHANNEL)
+            )
+            toast("Matikan saluran 'Game Space (latar)'. Service tetap jalan")
+        })
         root.addView(button("Kembalikan navigasi gesture (darurat)") {
             Thread {
                 val nav = GameMode.forceGestureNav(this).substringAfterLast('.')
