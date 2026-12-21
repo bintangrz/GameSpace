@@ -20,7 +20,7 @@ import android.widget.Toast
 /**
  * Bilah judul yang menempel di atas jendela freeform, mirip caption bar sistem:
  * ikon + nama app (seret untuk memindah), lalu − (kecil), + (besar), □ (maksimal/pulihkan), × (tutup).
- * Tahan × untuk tutup paksa. Semua method publik dipanggil dari main thread.
+ * × menghentikan app dan menutup jendelanya. Semua method publik dipanggil dari main thread.
  */
 class FloatControls(
     private val ctx: Context,
@@ -137,12 +137,8 @@ class FloatControls(
         b.addView(button("−") { resize(0.85f) })
         b.addView(button("+") { resize(1.18f) })
         b.addView(button("□", 18f) { toggleMax() })
-        val close = button("×", 24f) { closeWindow() }
-        close.setOnLongClickListener {
-            forceClose()
-            true
-        }
-        b.addView(close)
+        // × = keluar dari aplikasi (bukan BACK): hentikan app dan hilangkan jendelanya
+        b.addView(button("×", 24f) { forceClose() })
 
         val p = WindowManager.LayoutParams(
             barWidth(),
