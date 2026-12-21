@@ -119,6 +119,7 @@ class MainActivity : Activity() {
             if (!on) Thread { GameMode.boost(this, "", false) }.start()
         })
         root.addView(switchRow("Sidebar overlay saat main", Prefs.OVERLAY, true))
+        root.addView(switchRow("Tampilkan FPS di pill saat panel tertutup", "pill_fps", true))
 
         root.addView(section("Jendela mengambang"))
         root.addView(button("Pilih app jendela mengambang") { pickFloatApps() })

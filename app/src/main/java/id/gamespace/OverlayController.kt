@@ -44,6 +44,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var panelShown = false
     private var floatControls: FloatControls? = null
     private var gauge: Gauge? = null
+    private var pillFps: Int? = null
     private var cpuTxt: TextView? = null
     private var cpuFill: View? = null
     private var cpuRest: View? = null
@@ -243,12 +244,19 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.START or Gravity.TOP
             this.x = x
             this.y = y
+            // jangan tergeser oleh poni/cutout kamera: pill harus mentok di pojok kiri atas
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
     private fun round(color: Int, radiusDp: Int): GradientDrawable =
@@ -371,26 +379,46 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     // ---------- panel ----------
 
     fun show() {
-        val hp = paramsTop(ctx.dp(14), ctx.dp(48), 0, 0)
+        val hp = paramsTop(ctx.dp(40), ctx.dp(38), 0, 0)
         val handle = object : View(ctx) {
             private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(195, 240, 240, 240)
+                color = Color.argb(190, 22, 24, 30)
                 style = Paint.Style.FILL
+            }
+            private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = ctx.dp(14).toFloat()
+            }
+            private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(200, 255, 120, 100)
+                textAlign = Paint.Align.CENTER
+                textSize = ctx.dp(8).toFloat()
             }
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 val w = width.toFloat()
                 val h = height.toFloat()
-                val start = w * 0.34f
+                val start = w * 0.55f
                 val path = Path().apply {
                     moveTo(0f, 0f)
                     lineTo(start, 0f)
-                    cubicTo(w, h * 0.16f, w, h * 0.84f, start, h)
+                    cubicTo(w, h * 0.12f, w, h * 0.88f, start, h)
                     lineTo(0f, h)
                     close()
                 }
                 canvas.drawPath(path, pillPaint)
+                val f = pillFps
+                if (f != null && Prefs.bool(ctx, "pill_fps", true)) {
+                    canvas.drawText(f.toString(), start * 0.5f + ctx.dp(2), h * 0.55f, numPaint)
+                    canvas.drawText("FPS", start * 0.5f + ctx.dp(2), h * 0.86f, unitPaint)
+                } else {
+                    // tanpa angka: tampilkan garis tipis penanda seperti HyperOS
+                    val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(210, 240, 240, 240) }
+                    canvas.drawRoundRect(RectF(w * 0.12f, h * 0.2f, w * 0.12f + ctx.dp(4), h * 0.8f), ctx.dp(2).toFloat(), ctx.dp(2).toFloat(), bar)
+                }
             }
         }
         handle.apply {
@@ -558,16 +586,16 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         val close = tile("close", "Tutup") { hidePanel() }
 
-        val addFloat = tile("plus", "Tambah app") {}
+        val floatCard = card("plus", "Jendela mengambang", "Tambah app freeform") {}
 
         val tab1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(gaugeRow)
             addView(seg)
-            addView(cRam.root)
-            addView(rowOf(dndCard!!.root, recCard!!.root))
+            addView(rowOf(cRam.root, dndCard!!.root))
+            addView(rowOf(recCard!!.root, floatCard.root))
             addView(bright)
-            addView(rowOf(shot.root, diag.root, addFloat.root, close.root))
+            addView(rowOf(shot.root, diag.root, close.root))
         }
 
         // ----- tab 2: Lainnya (tile tambahan) -----
@@ -700,7 +728,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
 
         pickerBack.setOnClickListener { showHome() }
-        addFloat.root.setOnClickListener { showPicker() }
+        floatCard.root.setOnClickListener { showPicker() }
 
         val cardBody = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -837,6 +865,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         val fps = Regex("FPS\\s+(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
         gauge?.fps = fps
         gauge?.invalidate()
+        pillFps = fps
+        handleView?.invalidate()
         val cpu = Regex("CPU\\s+(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
         cpuTxt?.text = if (cpu != null) "CPU  $cpu°C" else "CPU  -"
         setBar(cpuFill, cpuRest, if (cpu != null) (cpu - 30) * 100 / 60 else 0)
