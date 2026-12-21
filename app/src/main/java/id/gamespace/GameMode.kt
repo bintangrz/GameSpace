@@ -142,6 +142,13 @@ object GameMode {
     /** Mode navigasi: "0" = 3 tombol, "1" = 2 tombol, "2" = gesture. */
     fun navMode(): String = RootShell.run("settings get secure navigation_mode").trim()
 
+    /** Navigasi yang sedang aktif (nama overlay), atau "?" bila tidak terbaca. */
+    fun currentNav(): String =
+        RootShell.run("cmd overlay list | grep navbar").lines()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("[x]") }
+            ?.removePrefix("[x]")?.trim() ?: "?"
+
 
     private fun navIdForMode(mode: String): String = when (mode.trim()) {
         "0" -> NAV3
