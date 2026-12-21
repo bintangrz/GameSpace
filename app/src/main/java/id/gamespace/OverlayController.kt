@@ -13,6 +13,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 
@@ -25,7 +27,10 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private val main = Handler(Looper.getMainLooper())
 
     private var handleView: View? = null
-    private var panel: LinearLayout? = null
+    private var panel: View? = null
+    private val tileViews = mutableListOf<Pair<Extras.Tile, TextView>>()
+    private var modeBtn: TextView? = null
+    private var recBtn: TextView? = null
     private var panelShown = false
     private var stats: TextView? = null
     private var gestureBtn: TextView? = null
@@ -123,6 +128,64 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         p.addView(dndBtn)
         p.addView(gestureBtn)
+        // Preset Game Mode API (Standar / Performa / Hemat baterai)
+        modeBtn = chip("Mode: " + Extras.modeLabel(Extras.gameMode(ctx, pkg))) { v ->
+            bg {
+                val m = Extras.cycleGameMode(ctx, pkg)
+                main.post { v.text = "Mode: " + Extras.modeLabel(m) }
+            }
+        }
+        p.addView(modeBtn)
+
+        // Kecerahan
+        p.addView(TextView(ctx).apply {
+            text = "Kecerahan"
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            setPadding(0, ctx.dp(6), 0, 0)
+        })
+        p.addView(SeekBar(ctx).apply {
+            max = 254
+            progress = 127
+            bg { val b = Extras.brightness(); main.post { progress = (b - 1).coerceIn(0, 254) } }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
+                    if (fromUser) bg { Extras.setBrightness(ctx, v + 1) }
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        })
+
+        // Tile tambahan
+        tileViews.clear()
+        for (t in Extras.tiles) {
+            val v = chip(Extras.label(ctx, t)) { tv ->
+                bg {
+                    Extras.toggle(ctx, t.id)
+                    main.post { tv.text = Extras.label(ctx, t) }
+                }
+            }
+            tileViews.add(t to v)
+            p.addView(v)
+        }
+
+        // Perekam layar
+        recBtn = chip("● Rekam layar") { v ->
+            bg {
+                if (Extras.isRecording()) {
+                    Extras.stopRecord()
+                    toast("Rekaman disimpan di Movies/GameSpace")
+                    main.post { v.text = "● Rekam layar" }
+                } else {
+                    Extras.startRecord()
+                    toast("Merekam (maks 3 menit). Ketuk lagi untuk berhenti")
+                    main.post { v.text = "■ Berhenti rekam" }
+                }
+            }
+        }
+        p.addView(recBtn)
+
         // Daftar app jendela mengambang (dipilih di layar utama Game Space)
         val floatBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -189,7 +252,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             }
         })
         p.addView(chip("Tutup") { hidePanel() })
-        panel = p
+        panel = ScrollView(ctx).apply { addView(p) }
     }
 
     private fun togglePanel() {
@@ -201,8 +264,11 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         dndBtn?.text = dndLabel()
         gestureBtn?.text = gestureLabel()
+        for ((t, v) in tileViews) v.text = Extras.label(ctx, t)
+        bg { val r = Extras.isRecording(); main.post { recBtn?.text = if (r) "■ Berhenti rekam" else "● Rekam layar" } }
         try {
-            wm.addView(p, params(ctx.dp(140), WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(18)))
+            val maxH = (ctx.resources.displayMetrics.heightPixels * 0.85).toInt()
+            wm.addView(p, params(ctx.dp(190), maxH, ctx.dp(18)))
             panelShown = true
         } catch (e: Exception) {
         }

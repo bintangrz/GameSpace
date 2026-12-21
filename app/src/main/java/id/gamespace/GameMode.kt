@@ -25,6 +25,7 @@ object GameMode {
         if (Prefs.bool(c, Prefs.BOOST, true)) boost(c, pkg, true)
         if (Prefs.bool(c, Prefs.EDGE, true)) lockEdge(c, true)
         if (Prefs.bool(c, Prefs.NAV3, true)) lockNav(c, true)
+        Extras.setGameMode(c, pkg, Extras.gameMode(c, pkg))
     }
 
     @Synchronized
@@ -33,6 +34,7 @@ object GameMode {
         boost(c, "", false)
         lockEdge(c, false)
         lockNav(c, false)
+        Extras.restoreAll(c)
     }
 
     // ---------- Do Not Disturb (blokir notifikasi + panggilan, alarm tetap bunyi) ----------
