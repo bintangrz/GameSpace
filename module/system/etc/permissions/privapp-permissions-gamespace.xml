@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Whitelist permission privileged untuk Game Space.
+  Tanpa file ini, app di /system/priv-app TIDAK otomatis mendapat permission
+  bertanda signature|privileged, meski sudah jadi system app.
+-->
+<permissions>
+    <privapp-permissions package="id.gamespace">
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.CHANGE_CONFIGURATION" />
+        <permission name="android.permission.PACKAGE_USAGE_STATS" />
+    </privapp-permissions>
+</permissions>

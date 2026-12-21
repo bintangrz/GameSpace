@@ -17,7 +17,17 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - name: Build debug APK
         run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - name: Build KSU module
+        run: |
+          mkdir -p module/system/priv-app/GameSpace
+          cp app/build/outputs/apk/debug/app-debug.apk module/system/priv-app/GameSpace/GameSpace.apk
+          chmod 0755 module/post-fs-data.sh
+          (cd module && zip -r -9 ../GameSpace-KSU.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: GameSpace-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameSpace-KSU
+          path: GameSpace-KSU.zip
