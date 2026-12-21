@@ -300,7 +300,7 @@ object GameMode {
         // sisakan ruang untuk status bar + bar kontrol kita di atas jendela, dan pill navigasi di bawah
         val sbId = c.resources.getIdentifier("status_bar_height", "dimen", "android")
         val sb = if (sbId > 0) c.resources.getDimensionPixelSize(sbId) else c.dp(28)
-        val topSafe = sb + c.dp(52)
+        val topSafe = sb + c.dp(64)
         val want = if (w >= h) {
             Rect((w * 0.52).toInt(), topSafe, (w * 0.97).toInt(), h - c.dp(28))
         } else {
