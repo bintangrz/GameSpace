@@ -3,8 +3,11 @@ package id.gamespace
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -12,6 +15,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -19,23 +23,84 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Sidebar ala Game Turbo: pegangan tipis di tepi kiri, ketuk untuk membuka panel.
- * Semua method publik dipanggil dari main thread.
+ * Sidebar ala Game Turbo / Gaming tools: pegangan tipis di tepi kiri, ketuk untuk membuka panel
+ * (dock app mengambang + kartu alat game). Semua method publik dipanggil dari main thread.
  */
 class OverlayController(private val ctx: Context, private val pkg: String) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val main = Handler(Looper.getMainLooper())
 
+    private val cCard = Color.rgb(52, 54, 62)
+    private val cPanel = Color.argb(240, 30, 32, 38)
+    private val cAccent = Color.rgb(222, 38, 30)
+    private val cActive = Color.rgb(150, 38, 34)
+
     private var handleView: View? = null
     private var panel: View? = null
-    private val tileViews = mutableListOf<Pair<Extras.Tile, TextView>>()
-    private var modeBtn: TextView? = null
-    private var recBtn: TextView? = null
     private var panelShown = false
-    private var stats: TextView? = null
-    private var gestureBtn: TextView? = null
-    private var dndBtn: TextView? = null
     private var floatControls: FloatControls? = null
+
+    private var gauge: Gauge? = null
+    private var cpuTxt: TextView? = null
+    private var cpuFill: View? = null
+    private var cpuRest: View? = null
+    private var ramTxt: TextView? = null
+    private var ramFill: View? = null
+    private var ramRest: View? = null
+    private val modeViews = mutableListOf<Pair<String, TextView>>()
+    private var dndCard: Card? = null
+    private var gestureCard: Card? = null
+    private var recCard: Card? = null
+    private val extraViews = mutableListOf<Pair<Extras.Tile, TileV>>()
+
+    private class Card(val root: LinearLayout, val title: TextView)
+    private class TileV(val root: LinearLayout, val icon: TextView, val label: TextView)
+
+    // ---------- gauge FPS bulat ----------
+
+    private inner class Gauge(c: Context) : View(c) {
+        var fps: Int? = null
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = ctx.dp(7).toFloat()
+        }
+        private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = ctx.dp(28).toFloat()
+        }
+        private val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.LTGRAY
+            textAlign = Paint.Align.CENTER
+            textSize = ctx.dp(11).toFloat()
+        }
+        private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(28, 10, 10) }
+
+        override fun onMeasure(w: Int, h: Int) {
+            setMeasuredDimension(ctx.dp(104), ctx.dp(104))
+        }
+
+        override fun onDraw(cv: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val s = ring.strokeWidth
+            cv.drawCircle(w / 2, h / 2, w / 2 - s, fillP)
+            val r = RectF(s, s, w - s, h - s)
+            ring.color = Color.rgb(78, 28, 26)
+            cv.drawArc(r, 135f, 270f, false, ring)
+            val f = (fps ?: 0).coerceIn(0, 120)
+            if (f > 0) {
+                ring.color = cAccent
+                cv.drawArc(r, 135f, 270f * f / 120f, false, ring)
+            }
+            cv.drawText(fps?.toString() ?: "-", w / 2, h / 2 + ctx.dp(6), num)
+            cv.drawText("FPS", w / 2, h / 2 + ctx.dp(24), lbl)
+        }
+    }
+
+    // ---------- helper tampilan ----------
 
     private fun params(w: Int, h: Int, x: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
@@ -69,23 +134,106 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         main.post { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
     }
 
-    private fun chip(label: String, onClick: (TextView) -> Unit): TextView =
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+
+    private fun text(s: String, sp: Float, color: Int = Color.WHITE, bold: Boolean = false) =
         TextView(ctx).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(ctx.dp(8), ctx.dp(5), ctx.dp(8), ctx.dp(5))
-            background = round(Color.rgb(58, 62, 82), 8)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = ctx.dp(4) }
-            setOnClickListener { onClick(this) }
+            text = s
+            textSize = sp
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
         }
 
-    private fun dndLabel() = if (GameMode.isDndOn(ctx)) "DND: ON" else "DND: OFF"
-    private fun gestureLabel() = if (GameMode.isEdgeLocked(ctx)) "Gesture: TERKUNCI" else "Gesture: BEBAS"
+    private fun makeBar(color: Int): Triple<LinearLayout, View, View> {
+        val fill = View(ctx).apply {
+            background = round(color, 3)
+            layoutParams = lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 0f)
+        }
+        val rest = View(ctx).apply { layoutParams = lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 100f) }
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = round(Color.rgb(78, 36, 34), 3)
+            layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, ctx.dp(5)).apply { topMargin = ctx.dp(3) }
+            addView(fill)
+            addView(rest)
+        }
+        return Triple(box, fill, rest)
+    }
+
+    private fun setBar(fill: View?, rest: View?, pct: Int) {
+        if (fill == null || rest == null) return
+        val p = pct.coerceIn(0, 100)
+        (fill.layoutParams as LinearLayout.LayoutParams).weight = p.toFloat()
+        (rest.layoutParams as LinearLayout.LayoutParams).weight = (100 - p).toFloat()
+        fill.requestLayout()
+    }
+
+    /** Kartu fitur 2 kolom: judul + keterangan di kiri, ikon di kanan. */
+    private fun card(icon: String, title: String, sub: String, onClick: () -> Unit): Card {
+        val t = text(title, 12f, Color.WHITE, true)
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(t)
+            addView(text(sub, 9f, Color.LTGRAY))
+        }
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(10), ctx.dp(8), ctx.dp(10), ctx.dp(8))
+            background = round(cCard, 12)
+            layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
+            }
+            addView(col)
+            addView(text(icon, 22f))
+            setOnClickListener { onClick() }
+        }
+        return Card(root, t)
+    }
+
+    private fun tile(icon: String, label: String, onClick: () -> Unit): TileV {
+        val ic = text(icon, 20f).apply { gravity = Gravity.CENTER }
+        val lb = text(label, 9f, Color.LTGRAY).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+        }
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(ctx.dp(2), ctx.dp(8), ctx.dp(2), ctx.dp(6))
+            layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2))
+            }
+            addView(ic)
+            addView(lb)
+            setOnClickListener { onClick() }
+        }
+        return TileV(root, ic, lb)
+    }
+
+    private fun rowOf(vararg views: View): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for (v in views) addView(v)
+        }
+
+    private fun spacer() = View(ctx).apply { layoutParams = lp(0, 1, 1f) }
+
+    private fun emoji(id: String) = when (id) {
+        "touches" -> "👆"
+        "pointer" -> "📍"
+        "anim" -> "⚡"
+        "mute" -> "🔇"
+        "hz" -> "🖥"
+        else -> "•"
+    }
+
+    private fun setActive(v: View, on: Boolean) {
+        v.background = round(if (on) cActive else cCard, 12)
+    }
+
+    // ---------- panel ----------
 
     fun show() {
         val handle = View(ctx).apply {
@@ -95,27 +243,66 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         handleView = handle
         wm.addView(handle, params(ctx.dp(12), ctx.dp(96), 0))
 
-        val p = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
-            background = round(Color.argb(235, 20, 22, 30), 14)
-        }
-        val st = TextView(ctx).apply {
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            text = "FPS  -\nMemuat..."
-        }
-        stats = st
-        p.addView(st)
+        val dm = ctx.resources.displayMetrics
+        val cardW = minOf(ctx.dp(400), (dm.widthPixels * 0.62).toInt())
 
-        dndBtn = chip(dndLabel()) { v ->
-            bg {
-                GameMode.toggleDnd(ctx)
-                main.post { v.text = dndLabel() }
-            }
+        // ----- tab 1: Alat game -----
+        val g = Gauge(ctx)
+        gauge = g
+        val (cpuBox, cf, cr) = makeBar(cAccent)
+        val (ramBox, rf, rr) = makeBar(cAccent)
+        cpuFill = cf; cpuRest = cr; ramFill = rf; ramRest = rr
+        cpuTxt = text("CPU  -", 11f, Color.WHITE, true)
+        ramTxt = text("Memori  -", 11f, Color.WHITE, true)
+        val cpuCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(cpuTxt); addView(cpuBox)
         }
-        gestureBtn = chip(gestureLabel()) { v ->
+        val ramCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(ramTxt); addView(ramBox)
+        }
+        val gaugeRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
+            background = round(Color.rgb(24, 12, 12), 14)
+            addView(cpuCol)
+            addView(g.apply { layoutParams = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(ctx.dp(10), 0, ctx.dp(10), 0) } })
+            addView(ramCol)
+        }
+
+        // Mode Game Mode API (segmented)
+        val seg = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = round(cCard, 12)
+            layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = ctx.dp(8) }
+        }
+        modeViews.clear()
+        for ((id, label) in listOf("standard" to "Seimbang", "performance" to "Performa", "battery" to "Hemat")) {
+            val tv = text(label, 12f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, ctx.dp(8), 0, ctx.dp(8))
+                layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    bg {
+                        Extras.setGameMode(ctx, pkg, id)
+                        main.post { refreshStates() }
+                    }
+                }
+            }
+            modeViews.add(id to tv)
+            seg.addView(tv)
+        }
+
+        // kartu fitur
+        val cRam = card("🧹", "Bersihkan RAM", "Bebaskan memori sistem") {
+            bg { GameMode.cleanRam(); toast("RAM dibersihkan") }
+        }
+        gestureCard = card("🔒", "Kunci gesture", "Cegah geser tak sengaja") {
             bg {
                 val lock = !GameMode.isEdgeLocked(ctx)
                 GameMode.lockEdge(ctx, lock)
@@ -123,124 +310,58 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                     val ok = GameMode.lockNav(ctx, lock)
                     if (!ok) toast("Gagal ganti navigasi. Tekan Pulihkan di Game Space bila perlu")
                 }
-                main.post { v.text = gestureLabel() }
+                main.post { refreshStates() }
             }
         }
-        p.addView(dndBtn)
-        p.addView(gestureBtn)
-        // Preset Game Mode API (Standar / Performa / Hemat baterai)
-        modeBtn = chip("Mode: " + Extras.modeLabel(Extras.gameMode(ctx, pkg))) { v ->
-            bg {
-                val m = Extras.cycleGameMode(ctx, pkg)
-                main.post { v.text = "Mode: " + Extras.modeLabel(m) }
-            }
+        dndCard = card("🌙", "Jangan ganggu", "Blokir notifikasi & telepon") {
+            bg { GameMode.toggleDnd(ctx); main.post { refreshStates() } }
         }
-        p.addView(modeBtn)
-
-        // Kecerahan
-        p.addView(TextView(ctx).apply {
-            text = "Kecerahan"
-            setTextColor(Color.LTGRAY)
-            textSize = 11f
-            setPadding(0, ctx.dp(6), 0, 0)
-        })
-        p.addView(SeekBar(ctx).apply {
-            max = 254
-            progress = 127
-            bg { val b = Extras.brightness(); main.post { progress = (b - 1).coerceIn(0, 254) } }
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
-                    if (fromUser) bg { Extras.setBrightness(ctx, v + 1) }
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        })
-
-        // Tile tambahan
-        tileViews.clear()
-        for (t in Extras.tiles) {
-            val v = chip(Extras.label(ctx, t)) { tv ->
-                bg {
-                    Extras.toggle(ctx, t.id)
-                    main.post { tv.text = Extras.label(ctx, t) }
-                }
-            }
-            tileViews.add(t to v)
-            p.addView(v)
-        }
-
-        // Perekam layar
-        recBtn = chip("● Rekam layar") { v ->
+        recCard = card("🎥", "Rekam layar", "Maks 3 menit") {
             bg {
                 if (Extras.isRecording()) {
                     Extras.stopRecord()
                     toast("Rekaman disimpan di Movies/GameSpace")
-                    main.post { v.text = "● Rekam layar" }
                 } else {
                     Extras.startRecord()
-                    toast("Merekam (maks 3 menit). Ketuk lagi untuk berhenti")
-                    main.post { v.text = "■ Berhenti rekam" }
+                    toast("Merekam... ketuk lagi untuk berhenti")
                 }
+                main.post { refreshStates() }
             }
         }
-        p.addView(recBtn)
 
-        // Daftar app jendela mengambang (dipilih di layar utama Game Space)
-        val floatBox = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        val pm = ctx.packageManager
-        val floatApps = Prefs.floatApps(ctx).mapNotNull { fp ->
-            val ai = runCatching { pm.getApplicationInfo(fp, 0) }.getOrNull() ?: return@mapNotNull null
-            fp to pm.getApplicationLabel(ai).toString()
-        }.sortedBy { it.second.lowercase() }
-        if (floatApps.isEmpty()) {
-            floatBox.addView(TextView(ctx).apply {
-                text = "Belum ada app.\nAtur di Game Space."
-                setTextColor(Color.LTGRAY)
-                textSize = 11f
-                setPadding(0, ctx.dp(6), 0, 0)
-            })
-        } else {
-            for ((fp, label) in floatApps) {
-                floatBox.addView(chip(label) {
-                    hidePanel()
-                    bg {
-                        val res = GameMode.launchFloating(ctx, fp)
-                        main.post {
-                            floatControls?.hide()
-                            floatControls = null
-                            val id = res.taskId
-                            if (id != null) {
-                                floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
-                            }
-                        }
-                        if (res.message != "ok") toast(res.message)
+        // kecerahan
+        val bright = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(10), ctx.dp(4), ctx.dp(10), ctx.dp(4))
+            background = round(cCard, 12)
+            layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3)) }
+            addView(text("☀", 16f))
+            addView(SeekBar(ctx).apply {
+                max = 254
+                progress = 127
+                layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                bg { val b = Extras.brightness(); main.post { progress = (b - 1).coerceIn(0, 254) } }
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, v: Int, fromUser: Boolean) {
+                        if (fromUser) bg { Extras.setBrightness(ctx, v + 1) }
                     }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
                 })
-            }
+            })
         }
-        p.addView(chip("Jendela mengambang") {
-            floatBox.visibility = if (floatBox.visibility == View.GONE) View.VISIBLE else View.GONE
-        })
-        p.addView(floatBox)
-        p.addView(chip("Bersihkan RAM") {
-            bg {
-                GameMode.cleanRam()
-                toast("RAM dibersihkan")
-            }
-        })
-        p.addView(chip("Screenshot") {
+
+        val shot = tile("📷", "Screenshot") {
             hidePanel()
             bg {
                 Thread.sleep(400)
                 GameMode.screenshot()
                 toast("Tersimpan di Pictures/GameSpace")
             }
-        })
-        p.addView(chip("Diagnostik FPS") {
+        }
+        val diag = tile("🩺", "Diagnostik FPS") {
             hidePanel()
             bg {
                 val txt = GameStats.debug(pkg)
@@ -250,9 +371,155 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                     Toast.makeText(ctx, "Diagnostik FPS disalin ke clipboard", Toast.LENGTH_LONG).show()
                 }
             }
-        })
-        p.addView(chip("Tutup") { hidePanel() })
-        panel = ScrollView(ctx).apply { addView(p) }
+        }
+        val close = tile("✖", "Tutup") { hidePanel() }
+
+        val tab1 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(gaugeRow)
+            addView(seg)
+            addView(rowOf(cRam.root, gestureCard!!.root))
+            addView(rowOf(dndCard!!.root, recCard!!.root))
+            addView(bright)
+            addView(rowOf(shot.root, diag.root, close.root, spacer()))
+        }
+
+        // ----- tab 2: Lainnya (tile tambahan) -----
+        extraViews.clear()
+        val extraTiles = Extras.tiles.map { t ->
+            val tv = tile(emoji(t.id), t.label) {
+                bg {
+                    Extras.toggle(ctx, t.id)
+                    main.post { refreshStates() }
+                }
+            }
+            extraViews.add(t to tv)
+            tv.root
+        }
+        val tab2 = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            var i = 0
+            while (i < extraTiles.size) {
+                val chunk = extraTiles.subList(i, minOf(i + 4, extraTiles.size)).toMutableList<View>()
+                while (chunk.size < 4) chunk.add(spacer())
+                addView(rowOf(*chunk.toTypedArray()))
+                i += 4
+            }
+        }
+
+        // ----- header tab -----
+        val tabA = text("Alat game", 13f, Color.WHITE, true)
+        val tabB = text("Lainnya", 13f, Color.GRAY, true)
+        fun select(first: Boolean) {
+            tab1.visibility = if (first) View.VISIBLE else View.GONE
+            tab2.visibility = if (first) View.GONE else View.VISIBLE
+            tabA.setTextColor(if (first) Color.WHITE else Color.GRAY)
+            tabB.setTextColor(if (first) Color.GRAY else Color.WHITE)
+            tabA.background = if (first) round(cCard, 10) else null
+            tabB.background = if (first) null else round(cCard, 10)
+        }
+        for (t in listOf(tabA, tabB)) {
+            t.gravity = Gravity.CENTER
+            t.setPadding(0, ctx.dp(6), 0, ctx.dp(6))
+            t.layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tabA.setOnClickListener { select(true) }
+        tabB.setOnClickListener { select(false) }
+        select(true)
+        val header = rowOf(tabA, tabB).apply {
+            layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = ctx.dp(6) }
+        }
+
+        val cardBody = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+            addView(header)
+            addView(tab1)
+            addView(tab2)
+        }
+        val cardView = ScrollView(ctx).apply {
+            background = round(cPanel, 16)
+            layoutParams = lp(cardW, LinearLayout.LayoutParams.WRAP_CONTENT)
+            addView(cardBody)
+        }
+
+        // ----- dock app mengambang (kiri) -----
+        val dock = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ctx.dp(6), ctx.dp(8), ctx.dp(6), ctx.dp(8))
+            background = round(cPanel, 16)
+            layoutParams = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { rightMargin = ctx.dp(6); gravity = Gravity.CENTER_VERTICAL }
+        }
+        val pm = ctx.packageManager
+        val floatApps = Prefs.floatApps(ctx).filter { it != pkg }.mapNotNull { fp ->
+            val ai = runCatching { pm.getApplicationInfo(fp, 0) }.getOrNull() ?: return@mapNotNull null
+            Triple(fp, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(fp) }.getOrNull())
+        }.sortedBy { it.second.lowercase() }.take(7)
+        if (floatApps.isEmpty()) {
+            dock.addView(text("＋", 22f).apply {
+                gravity = Gravity.CENTER
+                setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+                setOnClickListener { toast("Pilih app jendela mengambang di Game Space") }
+            })
+        } else {
+            for ((fp, _, icon) in floatApps) {
+                dock.addView(ImageView(ctx).apply {
+                    setImageDrawable(icon)
+                    layoutParams = lp(ctx.dp(40), ctx.dp(40)).apply { setMargins(0, ctx.dp(4), 0, ctx.dp(4)) }
+                    setOnClickListener {
+                        hidePanel()
+                        launchFloat(fp)
+                    }
+                })
+            }
+        }
+
+        panel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(dock)
+            addView(cardView)
+        }
+    }
+
+    private fun launchFloat(fp: String) {
+        bg {
+            val res = GameMode.launchFloating(ctx, fp)
+            main.post {
+                floatControls?.hide()
+                floatControls = null
+                val id = res.taskId
+                if (id != null) {
+                    floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
+                }
+            }
+            if (res.message != "ok") toast(res.message)
+        }
+    }
+
+    /** Segarkan tampilan status tombol dari preferensi (cepat) dan status rekam (root). */
+    private fun refreshStates() {
+        val mode = Extras.gameMode(ctx, pkg)
+        for ((id, tv) in modeViews) {
+            tv.background = if (id == mode) round(cAccent, 12) else null
+        }
+        dndCard?.let { setActive(it.root, GameMode.isDndOn(ctx)) }
+        gestureCard?.let { setActive(it.root, GameMode.isEdgeLocked(ctx)) }
+        for ((t, v) in extraViews) {
+            setActive(v.root, Extras.isOn(ctx, t.id))
+        }
+        bg {
+            val r = Extras.isRecording()
+            main.post {
+                recCard?.let {
+                    setActive(it.root, r)
+                    it.title.text = if (r) "Berhenti rekam" else "Rekam layar"
+                }
+            }
+        }
     }
 
     private fun togglePanel() {
@@ -262,13 +529,9 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private fun showPanel() {
         val p = panel ?: return
         if (panelShown) return
-        dndBtn?.text = dndLabel()
-        gestureBtn?.text = gestureLabel()
-        for ((t, v) in tileViews) v.text = Extras.label(ctx, t)
-        bg { val r = Extras.isRecording(); main.post { recBtn?.text = if (r) "■ Berhenti rekam" else "● Rekam layar" } }
+        refreshStates()
         try {
-            val maxH = (ctx.resources.displayMetrics.heightPixels * 0.85).toInt()
-            wm.addView(p, params(ctx.dp(190), maxH, ctx.dp(18)))
+            wm.addView(p, params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(18)))
             panelShown = true
         } catch (e: Exception) {
         }
@@ -284,8 +547,22 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         panelShown = false
     }
 
+    /** Menerima teks dari GameStats.read ("FPS x\nCPU ..\nBAT ..\nRAM free / total MB"). */
     fun setText(s: String) {
-        stats?.text = s
+        val fps = Regex("FPS\\s+(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
+        gauge?.fps = fps
+        gauge?.invalidate()
+        val cpu = Regex("CPU\\s+(\\d+)").find(s)?.groupValues?.get(1)?.toIntOrNull()
+        cpuTxt?.text = if (cpu != null) "CPU  $cpu°C" else "CPU  -"
+        setBar(cpuFill, cpuRest, if (cpu != null) (cpu - 30) * 100 / 60 else 0)
+        val m = Regex("RAM\\s+(\\d+)\\s*/\\s*(\\d+)").find(s)
+        if (m != null) {
+            val free = m.groupValues[1].toLong()
+            val total = m.groupValues[2].toLong().coerceAtLeast(1L)
+            val usedPct = ((total - free) * 100 / total).toInt()
+            ramTxt?.text = "Memori  $usedPct%"
+            setBar(ramFill, ramRest, usedPct)
+        }
     }
 
     fun hide() {
