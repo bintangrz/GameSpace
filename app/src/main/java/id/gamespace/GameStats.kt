@@ -11,8 +11,6 @@ object GameStats {
     private var layer: String? = null
     private var layerPkg: String? = null
     private var fpsFails = 0
-    private var lastFc = -1L
-    private var lastFcAt = 0L
 
     fun read(c: Context, pkg: String): String {
         val bi = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -133,23 +131,45 @@ object GameStats {
         return String.format("%.0f", f)
     }
 
-    /** Cadangan: penghitung frame global SurfaceFlinger (perkiraan, bukan per-layer). */
-    private fun fallbackFps(reason: String): String {
-        val out = RootShell.runStats("service call SurfaceFlinger 1013")
-        val m = Regex("Parcel\\(([0-9a-fA-F]+) ([0-9a-fA-F]+)").find(out)
-        val fc = m?.groupValues?.get(2)?.toLongOrNull(16)
-        val now = System.nanoTime()
-        if (fc != null) {
-            var result: String? = null
-            if (lastFc >= 0 && now > lastFcAt && fc >= lastFc) {
-                val f = (fc - lastFc) * 1_000_000_000.0 / (now - lastFcAt)
-                if (f <= 240.0) result = "~" + String.format("%.0f", f)
-            }
-            lastFc = fc
-            lastFcAt = now
-            if (result != null) return result
+    private val tsLast = HashMap<String, Pair<Long, Long>>() // nama layer -> (totalFrames, waktu ns)
+    private var tsEnabled = false
+
+    /** Ambil totalFrames per layer milik [pkg] dari TimeStats SurfaceFlinger. */
+    private fun timeStats(pkg: String): Map<String, Long> {
+        if (!tsEnabled) {
+            RootShell.runStats("dumpsys SurfaceFlinger --timestats -enable")
+            tsEnabled = true
         }
-        return "- ($reason)"
+        val out = RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60")
+        val res = LinkedHashMap<String, Long>()
+        var cur: String? = null
+        for (raw in out.lines()) {
+            val l = raw.trim()
+            if (l.startsWith("layerName")) {
+                cur = l.substringAfter("=").trim()
+            } else if (l.startsWith("totalFrames") && cur != null) {
+                val n = l.substringAfter("=").trim().toLongOrNull()
+                if (n != null && cur.contains(pkg)) res[cur] = n
+                cur = null
+            }
+        }
+        return res
+    }
+
+    /** Cadangan: selisih totalFrames TimeStats per layer game. */
+    private fun fallbackFps(reason: String): String {
+        val pkg = layerPkg ?: return "- ($reason)"
+        val now = System.nanoTime()
+        var best = -1.0
+        for ((name, n) in timeStats(pkg)) {
+            val prev = tsLast[name]
+            tsLast[name] = n to now
+            if (prev != null && now > prev.second && n >= prev.first) {
+                val f = (n - prev.first) * 1_000_000_000.0 / (now - prev.second)
+                if (f <= 240.0 && f > best) best = f
+            }
+        }
+        return if (best >= 0) String.format("%.0f", best) else "- ($reason)"
     }
 
     /** Teks diagnostik FPS untuk dilaporkan (disalin ke clipboard lewat overlay). */
@@ -167,8 +187,11 @@ object GameStats {
             sb.append("--- latency $name ---\n")
             sb.append(RootShell.runStats("dumpsys SurfaceFlinger --latency '$name' | head -6")).append('\n')
         }
-        sb.append("--- frame counter ---\n")
-        sb.append(RootShell.runStats("service call SurfaceFlinger 1013")).append('\n')
+        sb.append("--- timestats ---\n")
+        RootShell.runStats("dumpsys SurfaceFlinger --timestats -enable")
+        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60 | grep -E -A3 'layerName.*$pkg' | head -30")).append('\n')
+        sb.append("--- timestats global ---\n")
+        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 1 | head -12")).append('\n')
         sb.append("--- first layers ---\n")
         sb.append(RootShell.runStats("dumpsys SurfaceFlinger --list | head -12"))
         return sb.toString()
