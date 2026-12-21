@@ -301,10 +301,11 @@ object GameMode {
         val sbId = c.resources.getIdentifier("status_bar_height", "dimen", "android")
         val sb = if (sbId > 0) c.resources.getDimensionPixelSize(sbId) else c.dp(28)
         val topSafe = sb + c.dp(64)
+        // dekor bawaan (caption) digambar DI ATAS batas task, bar bawah di bawahnya
         val want = if (w >= h) {
-            Rect((w * 0.52).toInt(), topSafe, (w * 0.97).toInt(), h - c.dp(28))
+            Rect((w * 0.50).toInt(), topSafe, (w * 0.96).toInt(), h - c.dp(84))
         } else {
-            Rect((w * 0.08).toInt(), (h * 0.45).toInt(), (w * 0.92).toInt(), (h * 0.92).toInt())
+            Rect((w * 0.08).toInt(), topSafe, (w * 0.92).toInt(), (h * 0.70).toInt())
         }
         if (!ID_RE.matches(pkg)) return FloatResult(null, want, "Nama paket tidak valid")
         if (RootShell.run("settings get global enable_freeform_support") != "1") enableFreeform()
@@ -342,5 +343,20 @@ object GameMode {
         RootShell.run(
             "mkdir -p /sdcard/Pictures/GameSpace; screencap -p /sdcard/Pictures/GameSpace/shot_$ts.png"
         )
+    }
+
+    /** Laporan untuk debugging freeform: mode task, batas, dan setting terkait. */
+    fun freeformDebug(): String {
+        val sb = StringBuilder()
+        sb.append("android=").append(RootShell.run("getprop ro.build.version.release")).append('\n')
+        sb.append("--- settings ---\n")
+        sb.append(RootShell.run("settings list global | grep -iE 'freeform|desktop|caption'")).append('\n')
+        sb.append("--- tasks freeform ---\n")
+        sb.append(RootShell.run("dumpsys activity activities | grep -A16 'mode=freeform' | head -70")).append('\n')
+        sb.append("--- window decor ---\n")
+        sb.append(RootShell.run("dumpsys window | grep -iE 'caption|desktop|freeform' | head -30")).append('\n')
+        sb.append("--- props ---\n")
+        sb.append(RootShell.run("getprop | grep -iE 'desktop|freeform'"))
+        return sb.toString()
     }
 }

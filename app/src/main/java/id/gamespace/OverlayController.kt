@@ -488,15 +488,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private fun launchFloat(fp: String) {
         bg {
             val res = GameMode.launchFloating(ctx, fp)
-            main.post {
-                floatControls?.hide()
-                floatControls = null
-                val id = res.taskId
-                if (id != null) {
-                    floatControls = FloatControls(ctx, fp, id, res.bounds).also { it.show() }
-                }
-            }
-            if (res.message != "ok") toast(res.message)
+            if (res.message != "ok") toast(res.message) else toast("Jendela dibuka")
         }
     }
 

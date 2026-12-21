@@ -158,6 +158,16 @@ class MainActivity : Activity() {
                 runOnUiThread { toast("Dipulihkan. Navigasi aktif: $nav") }
             }.start()
         })
+        root.addView(button("Diagnostik freeform (salin ke clipboard)") {
+            Thread {
+                val txt = GameMode.freeformDebug()
+                runOnUiThread {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("gamespace-ff", txt))
+                    toast("Disalin. Tempel ke chat")
+                }
+            }.start()
+        })
         root.addView(button("Sembunyikan notifikasi Game Space") {
             startActivity(
                 Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)

@@ -46,9 +46,9 @@ object GameStats {
     }
 
     /** Layer milik game, yang paling mungkin berisi frame game (SurfaceView/BLAST lebih dulu). */
-    private val RLS_RE = Regex("^RequestedLayerState\\{(?:[0-9a-f]+ )?(.+?)(?: parentId=| relativeParentId=| z=|\\}$)")
+    private val RLS_RE = Regex("^RequestedLayerState\\{(.+?)(?: parentId=| relativeParentId=| z=|\\}$)")
 
-    /** Android 17 mencetak "RequestedLayerState{hex NAMA parentId=..}"; ambil NAMA-nya saja. */
+    /** Android 17 mencetak "RequestedLayerState{NAMA parentId=..}"; NAMA (termasuk awalan hash) dipakai apa adanya. */
     private fun layerName(line: String): String {
         val m = RLS_RE.find(line) ?: return line
         return m.groupValues[1].trim()
@@ -59,17 +59,22 @@ object GameStats {
             .lines().map { it.trim() }
             .filter { it.isNotEmpty() && !it.contains("Background for") }
             .map { layerName(it) }
-            .filter { !it.startsWith("ActivityRecord") && !it.startsWith("Bounds for") && !it.startsWith("VRI-") && !it.contains("InputSink") }
+            .filter {
+                !it.startsWith("ActivityRecord") && !it.startsWith("Bounds for") &&
+                    !it.startsWith("VRI-") && !it.contains("InputSink")
+            }
             .distinct()
-        // tiap nama dicoba dengan dan tanpa akhiran "#id"
+        // nama asli memuat hash + "#id"; coba beberapa variasi, mulai dari yang utuh
         val all = names.flatMap { n ->
             val noId = n.replace(Regex("#\\d+$"), "")
-            if (noId != n) listOf(n, noId) else listOf(n)
+            val noHash = n.replace(Regex("^[0-9a-f]{5,8} "), "")
+            val bare = noId.replace(Regex("^[0-9a-f]{5,8} "), "")
+            listOf(n, noId, noHash, bare)
         }.distinct()
         return all.sortedBy { l ->
             when {
-                l.startsWith("SurfaceView[") && l.contains("BLAST") -> 0
-                l.startsWith("SurfaceView[") -> 1
+                l.contains("SurfaceView[") && l.contains("BLAST") -> 0
+                l.contains("SurfaceView[") -> 1
                 l.contains("BLAST") -> 2
                 else -> 3
             }
@@ -111,7 +116,7 @@ object GameStats {
             if (cands.isEmpty()) return fallbackFps("no layer")
             var best = cands.first()
             var bestN = -1
-            for (c in cands.take(8)) {
+            for (c in cands.take(12)) {
                 val t = frameTimes(c)
                 val n = if (t.isEmpty()) 0 else t.count { it >= t.last() - 1_000_000_000L }
                 if (n > bestN) {
@@ -182,14 +187,14 @@ object GameStats {
         sb.append("id=${RootShell.runStats("id")}\n")
         sb.append("--- layers (grep pkg) ---\n")
         sb.append(RootShell.runStats("dumpsys SurfaceFlinger --list | grep -F $pkg")).append('\n')
-        for (cand in candidates(pkg).take(4)) {
+        for (cand in candidates(pkg).take(6)) {
             val name = cand.replace("'", "")
             sb.append("--- latency $name ---\n")
             sb.append(RootShell.runStats("dumpsys SurfaceFlinger --latency '$name' | head -6")).append('\n')
         }
         sb.append("--- timestats ---\n")
         RootShell.runStats("dumpsys SurfaceFlinger --timestats -enable")
-        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60 | grep -E -A3 'layerName.*$pkg' | head -30")).append('\n')
+        sb.append(RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60 | grep -E -A3 'layerName.*$pkg' | tail -40")).append('\n')
         sb.append("--- timestats global ---\n")
         sb.append(RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 1 | head -12")).append('\n')
         sb.append("--- first layers ---\n")
