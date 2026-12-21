@@ -15,6 +15,18 @@ android {
         versionName = "1.1"
     }
 
+    // Kunci debug TETAP (ada di repo) supaya semua build punya tanda tangan yang sama.
+    // Tanpa ini, tiap build di GitHub Actions memakai kunci baru dan tidak bisa menimpa
+    // versi lama, serta salinan system (modul KSU) bentrok dengan salinan /data.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

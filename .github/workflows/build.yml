@@ -31,3 +31,12 @@ jobs:
         with:
           name: GameSpace-KSU
           path: GameSpace-KSU.zip
+      # Isi modul langsung di root artifact: hasil unduhan GitHub (zip) bisa langsung dipasang
+      # di KernelSU tanpa perlu diekstrak dulu.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameSpace-KSU-langsung-pasang
+          path: |
+            module/module.prop
+            module/post-fs-data.sh
+            module/system
