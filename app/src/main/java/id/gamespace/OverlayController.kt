@@ -3,6 +3,7 @@ package id.gamespace
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,6 +19,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -249,7 +252,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     // ---------- panel ----------
 
     fun show() {
-        val hp = paramsTop(ctx.dp(11), ctx.dp(46), 0, 0)
+        val hp = paramsTop(ctx.dp(14), ctx.dp(48), 0, 0)
         val handle = object : View(ctx) {
             private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(195, 240, 240, 240)
@@ -316,7 +319,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         wm.addView(handle, hp)
 
         val dm = ctx.resources.displayMetrics
-        val cardW = minOf(ctx.dp(400), (dm.widthPixels * 0.62).toInt())
+        val widthDp = dm.widthPixels / dm.density
+        val cardW = (minOf(360f, widthDp * 0.82f) * dm.density).toInt()
 
         // ----- tab 1: Alat game -----
         val g = Gauge(ctx)
@@ -435,6 +439,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         val close = tile("✖", "Tutup") { hidePanel() }
 
+        val addFloat = tile("＋", "Tambah app", "Pilih freeform saat main") {}
+
         val tab1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(gaugeRow)
@@ -442,7 +448,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             addView(cRam.root)
             addView(rowOf(dndCard!!.root, recCard!!.root))
             addView(bright)
-            addView(rowOf(shot.root, diag.root, close.root, spacer()))
+            addView(rowOf(shot.root, diag.root, addFloat.root, close.root))
         }
 
         // ----- tab 2: Lainnya (tile tambahan) -----
@@ -462,10 +468,9 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             visibility = View.GONE
             var i = 0
             while (i < extraTiles.size) {
-                val chunk = extraTiles.subList(i, minOf(i + 4, extraTiles.size)).toMutableList<View>()
-                while (chunk.size < 4) chunk.add(spacer())
+                val chunk = extraTiles.subList(i, minOf(i + 3, extraTiles.size)).toList()
                 addView(rowOf(*chunk.toTypedArray()))
-                i += 4
+                i += 3
             }
         }
 
@@ -493,12 +498,94 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 .apply { bottomMargin = ctx.dp(6) }
         }
 
+        // ----- halaman picker: tambah app freeform langsung dari dalam game -----
+        val pickerBack = text("← Kembali", 14f, Color.WHITE, true).apply {
+            setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
+        }
+        val pickerRows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val pickerBody = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(pickerBack)
+            addView(pickerRows)
+        }
+        val pmPicker = ctx.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val pickerApps = pmPicker.queryIntentActivities(launcherIntent, 0)
+            .map { it.activityInfo.packageName }
+            .distinct()
+            .filter { it != pkg }
+            .mapNotNull { p ->
+                val ai = runCatching { pmPicker.getApplicationInfo(p, 0) }.getOrNull() ?: return@mapNotNull null
+                Triple(
+                    p,
+                    pmPicker.getApplicationLabel(ai).toString(),
+                    runCatching { pmPicker.getApplicationIcon(p) }.getOrNull()
+                )
+            }
+            .sortedBy { it.second.lowercase() }
+        val selected = Prefs.floatApps(ctx).toMutableSet()
+        for ((fp, label, icon) in pickerApps) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(ctx.dp(6), ctx.dp(4), ctx.dp(6), ctx.dp(4))
+                background = round(cCard, 10)
+                layoutParams = lp(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = ctx.dp(4) }
+            }
+            row.addView(ImageView(ctx).apply {
+                setImageDrawable(icon)
+                layoutParams = lp(ctx.dp(30), ctx.dp(30))
+            })
+            row.addView(CheckBox(ctx).apply {
+                text = label
+                isChecked = fp in selected
+                setTextColor(Color.WHITE)
+                layoutParams = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { leftMargin = ctx.dp(8) }
+                setOnCheckedChangeListener { _, on ->
+                    if (on) selected.add(fp) else selected.remove(fp)
+                    Prefs.setFloatApps(ctx, selected)
+                }
+            })
+            row.addView(Button(ctx).apply {
+                text = "Buka"
+                isAllCaps = false
+                layoutParams = lp(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setOnClickListener { launchFloat(fp) }
+            })
+            pickerRows.addView(row)
+        }
+
+        fun showHome() {
+            header.visibility = View.VISIBLE
+            pickerBody.visibility = View.GONE
+            select(true)
+        }
+
+        fun showPicker() {
+            header.visibility = View.GONE
+            tab1.visibility = View.GONE
+            tab2.visibility = View.GONE
+            pickerBody.visibility = View.VISIBLE
+        }
+
+        pickerBack.setOnClickListener { showHome() }
+        addFloat.root.setOnClickListener { showPicker() }
+
         val cardBody = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
             addView(header)
             addView(tab1)
             addView(tab2)
+            addView(pickerBody)
         }
         val cardView = ScrollView(ctx).apply {
             background = round(cPanel, 16)
@@ -524,7 +611,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             dock.addView(text("＋", 22f).apply {
                 gravity = Gravity.CENTER
                 setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
-                setOnClickListener { toast("Pilih app jendela mengambang di Game Space") }
+                setOnClickListener { showPicker() }
             })
         } else {
             for ((fp, _, icon) in floatApps) {
@@ -591,7 +678,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         refreshStates()
         try {
-            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(52)))
+            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(56)))
             panelShown = true
         } catch (e: Exception) {
         }
