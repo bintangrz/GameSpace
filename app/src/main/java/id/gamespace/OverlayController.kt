@@ -44,7 +44,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private fun showBlock() {
         if (blockView != null) return
         val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, ctx.dp(52),
+            WindowManager.LayoutParams.MATCH_PARENT, ctx.dp(96),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // tidak pakai FLAG_NOT_TOUCHABLE agar sentuhan bawah tertahan (blok home gesture)
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

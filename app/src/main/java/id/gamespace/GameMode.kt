@@ -209,13 +209,9 @@ object GameMode {
         if (on && !flag) {
             val before = navMode().trim()
             Prefs.setStr(c, "saved_nav_mode", before)
-            // Hormati mode gesture user: jangan paksa pindah ke 3 tombol.
-            // Kunci gesture ditangani lockEdge() (inset 0 + immersive nav + blocker bawah).
-            if (before == "2" || before == "1") {
-                Prefs.setBool(c, "nav_on", true)
-                return true
-            }
             if (before != "0") Prefs.setStr(c, "saved_nav", navIdForMode(before))
+            // Paksa ke 3 tombol saat lock agar gesture pill/home benar-benar mati.
+            // Mode asli (gesture) dikembalikan saat unlock.
             val ok = setNav(NAV3)
             // anggap terkunci jika mode benar-benar 3 tombol, meski overlay name beda
             val locked = ok || navMode().trim() == "0"
