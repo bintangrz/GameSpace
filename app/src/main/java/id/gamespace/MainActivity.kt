@@ -138,7 +138,7 @@ class MainActivity : Activity() {
 
         root.addView(button("Cek & tes freeform") {
             Thread {
-                val rep = GameMode.freeformReport()
+                val rep = GameMode.freeformReport(this)
                 runOnUiThread {
                     AlertDialog.Builder(this)
                         .setTitle("Status freeform")

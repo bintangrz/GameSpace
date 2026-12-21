@@ -13,7 +13,7 @@ Tanpa dependency, murni Kotlin + View bawaan Android. minSdk 26, targetSdk 34.
   - *Gesture tepi*: area swipe-back di tepi dikecilkan jadi 0 (`back_gesture_inset_scale_*`).
   - *Gesture total*: pindah ke navigasi 3 tombol selama main, lalu kembali ke mode semula.
 
-- **Jendela mengambang**: pilih app (WhatsApp, browser, dll.) di layar utama, lalu buka dari panel overlay lewat *Jendela mengambang*. App dibuka sebagai jendela freeform via root (`am start --windowingMode 5`), ukurannya diatur otomatis, dan sebuah bilah kontrol kecil muncul di atas jendela: geser (≡), perkecil (−), perbesar (+), tutup (× = kirim BACK, tahan × = tutup paksa). Pertama kali, tekan **Aktifkan dukungan freeform** lalu reboot. Selama jendela ini di depan, mode game tidak ikut berhenti.
+- **Jendela mengambang**: pilih app (WhatsApp, browser, dll.) di layar utama, lalu buka dari panel overlay lewat *Jendela mengambang*. Jika **LMOFreeform** (`com.libremobileos.freeform`) terpasang, app dibuka lewat LMOFreeform (lebih stabil di ROM yang mendukungnya). Jika tidak ada, fallback ke jendela freeform bawaan Android via root (`am start --windowingMode 5`) dengan bilah kontrol kecil (geser, perkecil, perbesar, tutup). Untuk mode fallback, pertama kali tekan **Aktifkan dukungan freeform** lalu reboot. Selama jendela ini di depan, mode game tidak ikut berhenti.
 
 ## Build
 **Android Studio**: buka folder ini, Run. Atau terminal:

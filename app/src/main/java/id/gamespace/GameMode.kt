@@ -207,11 +207,13 @@ object GameMode {
     }
 
     /** Laporan singkat dukungan freeform di ROM ini. */
-    fun freeformReport(): String {
+    fun freeformReport(c: Context): String {
         fun g(k: String) = RootShell.run("settings get global $k")
         val feat = RootShell.run("pm list features | grep -i freeform")
             .ifEmpty { "(tidak terdaftar)" }
+        val lmo = if (hasLMOFreeform(c)) "terpasang (com.libremobileos.freeform)" else "tidak terpasang"
         return "Android ${RootShell.run("getprop ro.build.version.release")}\n" +
+            "LMOFreeform: $lmo\n" +
             "Fitur sistem: $feat\n" +
             "enable_freeform_support = ${g("enable_freeform_support")}\n" +
             "force_resizable_activities = ${g("force_resizable_activities")}\n" +
@@ -292,6 +294,27 @@ object GameMode {
         if (ID_RE.matches(pkg)) RootShell.run("am force-stop $pkg")
     }
 
+    private fun hasLMOFreeform(c: Context): Boolean = try {
+        c.packageManager.getPackageInfo("com.libremobileos.freeform", 0)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun launchViaLMOFreeform(pkg: String, comp: String): Boolean {
+        val slash = comp.indexOf('/')
+        val p = if (slash >= 0) comp.substring(0, slash) else pkg
+        var a = if (slash >= 0) comp.substring(slash + 1) else comp
+        if (a.startsWith(".")) a = p + a
+        val out = RootShell.run(
+            "am broadcast -a com.libremobileos.freeform.START_FREEFORM " +
+                "-n com.libremobileos.freeform/.receiver.StartFreeformReceiver " +
+                "--es packageName $p --es activityName $a --ei userId 0 2>&1"
+        )
+        return out.contains("Broadcast completed", true) &&
+            !out.contains("Error", true) && !out.contains("Exception", true)
+    }
+
     /** Buka app sebagai jendela freeform, atur ukurannya, dan kembalikan task id + ukuran aktual. */
     fun launchFloating(c: Context, pkg: String): FloatResult {
         val s = screenBounds(c)
@@ -308,11 +331,17 @@ object GameMode {
             Rect((w * 0.08).toInt(), topSafe, (w * 0.92).toInt(), (h * 0.70).toInt())
         }
         if (!ID_RE.matches(pkg)) return FloatResult(null, want, "Nama paket tidak valid")
-        if (RootShell.run("settings get global enable_freeform_support") != "1") enableFreeform()
         val comp = c.packageManager.getLaunchIntentForPackage(pkg)
             ?.component?.flattenToShortString()
             ?: return FloatResult(null, want, "App tidak bisa dibuka")
 
+        // Utamakan LMOFreeform bila terpasang (freeform bawaan LMO, lebih stabil di ROM yang mendukungnya).
+        if (hasLMOFreeform(c)) {
+            if (launchViaLMOFreeform(pkg, comp)) return FloatResult(null, want, "ok")
+            // bila gagal, lanjut ke metode freeform bawaan Android
+        }
+
+        if (RootShell.run("settings get global enable_freeform_support") != "1") enableFreeform()
         val out = RootShell.run("am start -n $comp --windowingMode 5 2>&1")
         if (out.contains("Error", true) || out.contains("Exception", true)) {
             return FloatResult(null, want, "Gagal membuka: " + out.lines().last().take(80))
