@@ -128,6 +128,7 @@ class MainActivity : Activity() {
 
         root.addView(section("Jendela mengambang"))
         root.addView(button("Pilih app jendela mengambang") { pickFloatApps() })
+        root.addView(switchRow("Bar kontrol Game Space + pegangan sudut (matikan bila jendela sudah punya tombol bawaan)", "ctrl_bar", true))
         root.addView(button("Aktifkan dukungan freeform (perlu reboot)") {
             Thread {
                 GameMode.enableFreeform()

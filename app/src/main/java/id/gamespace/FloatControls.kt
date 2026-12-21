@@ -33,6 +33,9 @@ class FloatControls(
     private val barH = ctx.dp(40)
     private var bar: LinearLayout? = null
     private var lp: WindowManager.LayoutParams? = null
+    private var grip: TextView? = null
+    private var gripLp: WindowManager.LayoutParams? = null
+    private val gripSize = ctx.dp(40)
     private var restore: Rect? = null
 
     @Volatile private var busy = false
@@ -155,6 +158,70 @@ class FloatControls(
         lp = p
         bar = b
         wm.addView(b, p)
+        addGrip()
+    }
+
+    /** Pegangan di sudut kanan-bawah: seret lalu lepas untuk mengubah ukuran jendela. */
+    private fun addGrip() {
+        val g = TextView(ctx).apply {
+            text = "◢"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            gravity = Gravity.BOTTOM or Gravity.END
+            setPadding(0, 0, ctx.dp(6), ctx.dp(2))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(150, 45, 43, 50))
+                cornerRadius = ctx.dp(10).toFloat()
+            }
+        }
+        val gp = WindowManager.LayoutParams(
+            gripSize, gripSize,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        placeGrip(gp)
+        var dX = 0f
+        var dY = 0f
+        var sX = 0
+        var sY = 0
+        g.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dX = e.rawX; dY = e.rawY; sX = gp.x; sY = gp.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    gp.x = sX + (e.rawX - dX).toInt()
+                    gp.y = sY + (e.rawY - dY).toInt()
+                    try { wm.updateViewLayout(g, gp) } catch (ex: Exception) {}
+                }
+                MotionEvent.ACTION_UP -> resizeTo(gp.x + gripSize, gp.y + gripSize)
+            }
+            true
+        }
+        grip = g
+        gripLp = gp
+        try { wm.addView(g, gp) } catch (e: Exception) {}
+    }
+
+    private fun placeGrip(p: WindowManager.LayoutParams) {
+        p.x = bounds.right - gripSize
+        p.y = bounds.bottom - gripSize
+    }
+
+    private fun resizeTo(right: Int, bottom: Int) {
+        if (!claim()) {
+            reposition()
+            return
+        }
+        restore = null
+        val s = GameMode.screenBounds(ctx)
+        val r = right.coerceIn(bounds.left + ctx.dp(220), s.width())
+        val b = bottom.coerceIn(bounds.top + ctx.dp(220), s.height())
+        applyBounds(Rect(bounds.left, bounds.top, r, b))
     }
 
     private fun barWidth(): Int = bounds.width().coerceAtLeast(ctx.dp(200))
@@ -172,6 +239,12 @@ class FloatControls(
         try {
             wm.updateViewLayout(v, p)
         } catch (e: Exception) {
+        }
+        val g = grip
+        val gp = gripLp
+        if (g != null && gp != null) {
+            placeGrip(gp)
+            try { wm.updateViewLayout(g, gp) } catch (e: Exception) {}
         }
     }
 
@@ -257,5 +330,10 @@ class FloatControls(
         } catch (e: Exception) {
         }
         bar = null
+        try {
+            grip?.let { wm.removeView(it) }
+        } catch (e: Exception) {
+        }
+        grip = null
     }
 }
