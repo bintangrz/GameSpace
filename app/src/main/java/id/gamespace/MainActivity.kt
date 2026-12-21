@@ -118,7 +118,7 @@ class MainActivity : Activity() {
         root.addView(switchRow("Boost performa (bersihkan RAM, governor)", Prefs.BOOST, true) { on ->
             if (!on) Thread { GameMode.boost(this, "", false) }.start()
         })
-        root.addView(switchRow("Kunci gesture tepi (swipe back)", Prefs.EDGE, true) { on ->
+        root.addView(switchRow("Kunci gesture (blok back/home/recents)", Prefs.EDGE, true) { on ->
             if (!on) Thread { GameMode.lockEdge(this, false) }.start()
         })
         root.addView(switchRow("Kunci home/recents (pakai 3 tombol selama main)", Prefs.NAV3, true) { on ->

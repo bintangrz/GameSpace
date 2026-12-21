@@ -98,7 +98,13 @@ object GameMode {
 
     fun isEdgeLocked(c: Context): Boolean = Prefs.bool(c, "edge_on")
 
-    /** Mengecilkan area swipe-back di tepi layar jadi 0 (gesture navigation). */
+    private fun mergeImmersiveNav(current: String): String {
+        val cur = if (current.isEmpty() || current == "null") "" else current.trim()
+        if (cur.contains("immersive.navigation")) return cur
+        return if (cur.isEmpty()) "immersive.navigation=*" else "$cur,immersive.navigation=*"
+    }
+
+    /** Kunci gesture total: matikan swipe-back tepi + sembunyikan nav bar (blok back/home/recents). */
     @Synchronized
     fun lockEdge(c: Context, on: Boolean) {
         val flag = Prefs.bool(c, "edge_on")
@@ -107,6 +113,11 @@ object GameMode {
                 Prefs.setStr(c, "saved_$k", RootShell.run("settings get secure $k"))
                 RootShell.run("settings put secure $k 0")
             }
+            // sembunyikan navigation bar agar home/back/recents tidak bisa dipicu
+            val pc = RootShell.run("settings get global policy_control").trim()
+            Prefs.setStr(c, "saved_policy_control", pc)
+            val merged = mergeImmersiveNav(pc)
+            RootShell.run("settings put global policy_control '$merged'")
             Prefs.setBool(c, "edge_on", true)
         } else if (!on && flag) {
             for (k in EDGE_KEYS) {
@@ -116,6 +127,14 @@ object GameMode {
                 } else if (Regex("^[0-9.]+$").matches(v)) {
                     RootShell.run("settings put secure $k $v")
                 }
+            }
+            val pc = Prefs.str(c, "saved_policy_control")
+            if (pc.isNullOrEmpty() || pc == "null") {
+                RootShell.run("settings delete global policy_control")
+            } else {
+                val safe = pc.replace(Regex("[^a-zA-Z0-9_.,:=*\\-]"), "")
+                if (safe.isEmpty()) RootShell.run("settings delete global policy_control")
+                else RootShell.run("settings put global policy_control '$safe'")
             }
             Prefs.setBool(c, "edge_on", false)
         }
