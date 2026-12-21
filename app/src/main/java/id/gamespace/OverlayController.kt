@@ -39,6 +39,28 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var panel: View? = null
     private var panelShown = false
     private var floatControls: FloatControls? = null
+    private var blockView: View? = null
+
+    private fun showBlock() {
+        if (blockView != null) return
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, ctx.dp(52),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // tidak pakai FLAG_NOT_TOUCHABLE agar sentuhan bawah tertahan (blok home gesture)
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.BOTTOM or Gravity.START; y = 0 }
+        val v = View(ctx).apply { setBackgroundColor(Color.TRANSPARENT) }
+        try { wm.addView(v, p); blockView = v } catch (_: Exception) {}
+    }
+
+    private fun hideBlock() {
+        val v = blockView ?: return
+        try { wm.removeView(v) } catch (_: Exception) {}
+        blockView = null
+    }
 
     private var gauge: Gauge? = null
     private var cpuTxt: TextView? = null
@@ -236,12 +258,41 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     // ---------- panel ----------
 
     fun show() {
+        val hp = params(ctx.dp(7), ctx.dp(40), 0)
         val handle = View(ctx).apply {
-            background = round(Color.argb(150, 255, 255, 255), 6)
+            background = round(Color.argb(170, 235, 235, 235), 4)
+            var downRawY = 0f
+            var startY = 0
+            var moved = false
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downRawY = e.rawY
+                        startY = hp.y
+                        moved = false
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dy = (e.rawY - downRawY).toInt()
+                        if (kotlin.math.abs(dy) > ctx.dp(4)) moved = true
+                        if (moved) {
+                            hp.y = startY + dy
+                            try { wm.updateViewLayout(v, hp) } catch (_: Exception) {}
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if (!moved && e.actionMasked == android.view.MotionEvent.ACTION_UP) v.performClick()
+                        true
+                    }
+                    else -> false
+                }
+            }
             setOnClickListener { togglePanel() }
         }
         handleView = handle
-        wm.addView(handle, params(ctx.dp(12), ctx.dp(96), 0))
+        wm.addView(handle, hp)
+        if (GameMode.isEdgeLocked(ctx)) showBlock()
 
         val dm = ctx.resources.displayMetrics
         val cardW = minOf(ctx.dp(400), (dm.widthPixels * 0.62).toInt())
@@ -507,7 +558,9 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             tv.background = if (id == mode) round(cAccent, 12) else null
         }
         dndCard?.let { setActive(it.root, GameMode.isDndOn(ctx)) }
-        gestureCard?.let { setActive(it.root, GameMode.isEdgeLocked(ctx)) }
+        val locked = GameMode.isEdgeLocked(ctx)
+        gestureCard?.let { setActive(it.root, locked) }
+        if (locked) showBlock() else hideBlock()
         for ((t, v) in extraViews) {
             setActive(v.root, Extras.isOn(ctx, t.id))
         }
@@ -568,6 +621,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     fun hide() {
         floatControls?.hide()
         floatControls = null
+        hideBlock()
         hidePanel()
         try {
             handleView?.let { wm.removeView(it) }
