@@ -242,7 +242,23 @@ class MainActivity : Activity() {
         status.text = "Root: ${mark(rootState)}\n" +
             "Overlay: ${mark(Settings.canDrawOverlays(this))}\n" +
             "Akses penggunaan: ${mark(usage)}\n" +
-            "Akses Jangan Ganggu: ${mark(dnd)}"
+            "Akses Jangan Ganggu: ${mark(dnd)}\n" +
+            "Mode pasang: ${installMode()}\n" +
+            "WRITE_SECURE_SETTINGS: ${mark(checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED)}"
+    }
+
+    /** Tunjukkan apakah app terpasang sebagai app biasa atau system/priv-app (modul KSU). */
+    private fun installMode(): String {
+        val ai = applicationInfo
+        val dir = ai.sourceDir ?: "?"
+        val sys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        val upd = (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        val kind = when {
+            sys && dir.contains("/priv-app/") -> "SYSTEM priv-app (modul aktif)"
+            sys -> "system app (bukan priv-app)"
+            else -> "app biasa (modul belum terpakai)"
+        }
+        return kind + (if (upd) " [update di /data menimpa versi system]" else "") + "\n  $dir"
     }
 
     // ---------- Library game ----------
