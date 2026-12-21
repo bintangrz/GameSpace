@@ -48,11 +48,27 @@ object GameStats {
     }
 
     /** Layer milik game, yang paling mungkin berisi frame game (SurfaceView/BLAST lebih dulu). */
+    private val RLS_RE = Regex("^RequestedLayerState\\{(?:[0-9a-f]+ )?(.+?)(?: parentId=| relativeParentId=| z=|\\}$)")
+
+    /** Android 17 mencetak "RequestedLayerState{hex NAMA parentId=..}"; ambil NAMA-nya saja. */
+    private fun layerName(line: String): String {
+        val m = RLS_RE.find(line) ?: return line
+        return m.groupValues[1].trim()
+    }
+
     private fun candidates(pkg: String): List<String> {
-        val lines = RootShell.runStats("dumpsys SurfaceFlinger --list | grep -F $pkg")
+        val names = RootShell.runStats("dumpsys SurfaceFlinger --list | grep -F $pkg")
             .lines().map { it.trim() }
             .filter { it.isNotEmpty() && !it.contains("Background for") }
-        return lines.sortedBy { l ->
+            .map { layerName(it) }
+            .filter { !it.startsWith("ActivityRecord") && !it.startsWith("Bounds for") && !it.startsWith("VRI-") && !it.contains("InputSink") }
+            .distinct()
+        // tiap nama dicoba dengan dan tanpa akhiran "#id"
+        val all = names.flatMap { n ->
+            val noId = n.replace(Regex("#\\d+$"), "")
+            if (noId != n) listOf(n, noId) else listOf(n)
+        }.distinct()
+        return all.sortedBy { l ->
             when {
                 l.startsWith("SurfaceView[") && l.contains("BLAST") -> 0
                 l.startsWith("SurfaceView[") -> 1
@@ -97,7 +113,7 @@ object GameStats {
             if (cands.isEmpty()) return fallbackFps("no layer")
             var best = cands.first()
             var bestN = -1
-            for (c in cands.take(6)) {
+            for (c in cands.take(8)) {
                 val t = frameTimes(c)
                 val n = if (t.isEmpty()) 0 else t.count { it >= t.last() - 1_000_000_000L }
                 if (n > bestN) {
