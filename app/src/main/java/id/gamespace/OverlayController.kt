@@ -34,8 +34,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val main = Handler(Looper.getMainLooper())
 
-    private val cCard = Color.rgb(52, 54, 62)
-    private val cPanel = Color.argb(240, 30, 32, 38)
+    private val cCard = Color.argb(235, 58, 60, 68)
+    private val cPanel = Color.argb(212, 26, 28, 34)
     private val cAccent = Color.rgb(222, 38, 30)
     private val cActive = Color.rgb(150, 38, 34)
 
@@ -56,7 +56,120 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private val extraViews = mutableListOf<Pair<Extras.Tile, TileV>>()
 
     private class Card(val root: LinearLayout, val title: TextView)
-    private class TileV(val root: LinearLayout, val icon: TextView, val label: TextView)
+    private class TileV(val root: LinearLayout, val icon: View, val label: TextView)
+    private var rebuildDockFn: (() -> Unit)? = null
+
+    /** ScrollView yang tingginya dibatasi, supaya panel tidak melebihi layar di landscape. */
+    private class MaxHeightScroll(c: Context, private val maxH: Int) : ScrollView(c) {
+        override fun onMeasure(w: Int, h: Int) {
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+        }
+    }
+
+    // ---------- ikon garis (tanpa emoji) ----------
+
+    private inner class IconView(c: Context, private val kind: String) : View(c) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.8f
+            color = Color.WHITE
+        }
+
+        override fun onDraw(cv: Canvas) {
+            val s = minOf(width, height) / 24f
+            cv.save()
+            cv.translate((width - 24 * s) / 2f, (height - 24 * s) / 2f)
+            cv.scale(s, s)
+            p.style = Paint.Style.STROKE
+            when (kind) {
+                "shot" -> {
+                    cv.drawRoundRect(RectF(3f, 7f, 21f, 19f), 2.5f, 2.5f, p)
+                    cv.drawCircle(12f, 13f, 3.2f, p)
+                    val pa = Path()
+                    pa.moveTo(8f, 7f); pa.lineTo(9.5f, 5f); pa.lineTo(14.5f, 5f); pa.lineTo(16f, 7f)
+                    cv.drawPath(pa, p)
+                }
+                "rec" -> {
+                    cv.drawCircle(12f, 12f, 8.5f, p)
+                    p.style = Paint.Style.FILL
+                    cv.drawCircle(12f, 12f, 4f, p)
+                }
+                "dnd" -> {
+                    cv.drawCircle(12f, 12f, 8.5f, p)
+                    cv.drawLine(7.5f, 12f, 16.5f, 12f, p)
+                }
+                "clean" -> {
+                    cv.drawRoundRect(RectF(6f, 6f, 18f, 18f), 2f, 2f, p)
+                    cv.drawRect(RectF(10f, 10f, 14f, 14f), p)
+                    for (x in floatArrayOf(9f, 12f, 15f)) {
+                        cv.drawLine(x, 3f, x, 6f, p); cv.drawLine(x, 18f, x, 21f, p)
+                        cv.drawLine(3f, x, 6f, x, p); cv.drawLine(18f, x, 21f, x, p)
+                    }
+                }
+                "sun" -> {
+                    cv.drawCircle(12f, 12f, 4f, p)
+                    for (i in 0 until 8) {
+                        val a = i * Math.PI / 4
+                        val c = Math.cos(a).toFloat()
+                        val sn = Math.sin(a).toFloat()
+                        cv.drawLine(12f + c * 7f, 12f + sn * 7f, 12f + c * 9.5f, 12f + sn * 9.5f, p)
+                    }
+                }
+                "plus" -> {
+                    cv.drawLine(12f, 5f, 12f, 19f, p)
+                    cv.drawLine(5f, 12f, 19f, 12f, p)
+                }
+                "diag" -> {
+                    val pa = Path()
+                    pa.moveTo(3f, 12f); pa.lineTo(8f, 12f); pa.lineTo(10.5f, 6f)
+                    pa.lineTo(13.5f, 18f); pa.lineTo(16f, 12f); pa.lineTo(21f, 12f)
+                    cv.drawPath(pa, p)
+                }
+                "close" -> {
+                    cv.drawLine(6f, 6f, 18f, 18f, p)
+                    cv.drawLine(18f, 6f, 6f, 18f, p)
+                }
+                "touches" -> {
+                    p.style = Paint.Style.FILL
+                    cv.drawCircle(12f, 12f, 2.5f, p)
+                    p.style = Paint.Style.STROKE
+                    cv.drawCircle(12f, 12f, 6f, p)
+                    cv.drawCircle(12f, 12f, 9.5f, p)
+                }
+                "pointer" -> {
+                    cv.drawCircle(12f, 12f, 5f, p)
+                    cv.drawLine(12f, 2f, 12f, 7f, p); cv.drawLine(12f, 17f, 12f, 22f, p)
+                    cv.drawLine(2f, 12f, 7f, 12f, p); cv.drawLine(17f, 12f, 22f, 12f, p)
+                }
+                "anim" -> {
+                    val pa = Path()
+                    pa.moveTo(13f, 2f); pa.lineTo(5f, 13.5f); pa.lineTo(11f, 13.5f)
+                    pa.lineTo(10f, 22f); pa.lineTo(19f, 10f); pa.lineTo(13f, 10f); pa.close()
+                    cv.drawPath(pa, p)
+                }
+                "mute" -> {
+                    val pa = Path()
+                    pa.moveTo(4f, 9.5f); pa.lineTo(8f, 9.5f); pa.lineTo(13f, 5f)
+                    pa.lineTo(13f, 19f); pa.lineTo(8f, 14.5f); pa.lineTo(4f, 14.5f); pa.close()
+                    cv.drawPath(pa, p)
+                    cv.drawLine(16f, 9f, 21f, 15f, p)
+                    cv.drawLine(21f, 9f, 16f, 15f, p)
+                }
+                "hz" -> {
+                    cv.drawRoundRect(RectF(3f, 5f, 21f, 16f), 2f, 2f, p)
+                    cv.drawLine(9f, 20f, 15f, 20f, p)
+                    cv.drawLine(12f, 16f, 12f, 20f, p)
+                }
+                else -> cv.drawCircle(12f, 12f, 3f, p)
+            }
+            cv.restore()
+        }
+    }
+
+    private fun iconView(kind: String, sizeDp: Int): View =
+        IconView(ctx, kind).apply { layoutParams = lp(ctx.dp(sizeDp), ctx.dp(sizeDp)) }
 
     // ---------- gauge FPS bulat ----------
 
@@ -81,7 +194,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(28, 10, 10) }
 
         override fun onMeasure(w: Int, h: Int) {
-            setMeasuredDimension(ctx.dp(104), ctx.dp(104))
+            setMeasuredDimension(ctx.dp(96), ctx.dp(96))
         }
 
         override fun onDraw(cv: Canvas) {
@@ -90,6 +203,14 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             val s = ring.strokeWidth
             cv.drawCircle(w / 2, h / 2, w / 2 - s, fillP)
             val r = RectF(s, s, w - s, h - s)
+            val fg = (fps ?: 0).coerceIn(0, 120)
+            if (fg > 0) {
+                // cahaya tipis di sekitar busur, ala Game Turbo
+                ring.color = Color.argb(70, 255, 70, 40)
+                ring.strokeWidth = ctx.dp(12).toFloat()
+                cv.drawArc(r, 135f, 270f * fg / 120f, false, ring)
+                ring.strokeWidth = ctx.dp(7).toFloat()
+            }
             ring.color = Color.rgb(78, 28, 26)
             cv.drawArc(r, 135f, 270f, false, ring)
             val f = (fps ?: 0).coerceIn(0, 120)
@@ -202,14 +323,19 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 setMargins(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
             }
             addView(col)
-            addView(text(icon, 22f))
+            addView(LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                background = round(Color.argb(255, 30, 32, 38), 10)
+                layoutParams = lp(ctx.dp(34), ctx.dp(34))
+                addView(iconView(icon, 20))
+            })
             setOnClickListener { onClick() }
         }
         return Card(root, t)
     }
 
     private fun tile(icon: String, label: String, onClick: () -> Unit): TileV {
-        val ic = text(icon, 20f).apply { gravity = Gravity.CENTER }
+        val ic = iconView(icon, 24)
         val lb = text(label, 9f, Color.LTGRAY).apply {
             gravity = Gravity.CENTER
             maxLines = 2
@@ -236,14 +362,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
 
     private fun spacer() = View(ctx).apply { layoutParams = lp(0, 1, 1f) }
 
-    private fun emoji(id: String) = when (id) {
-        "touches" -> "👆"
-        "pointer" -> "📍"
-        "anim" -> "⚡"
-        "mute" -> "🔇"
-        "hz" -> "🖥"
-        else -> "•"
-    }
+    private fun emoji(id: String) = id
 
     private fun setActive(v: View, on: Boolean) {
         v.background = round(if (on) cActive else cCard, 12)
@@ -375,13 +494,13 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
 
         // kartu fitur
-        val cRam = card("🧹", "Bersihkan RAM", "Bebaskan memori sistem") {
+        val cRam = card("clean", "Bersihkan RAM", "Bebaskan memori sistem") {
             bg { GameMode.cleanRam(); toast("RAM dibersihkan") }
         }
-        dndCard = card("🌙", "Jangan ganggu", "Blokir notifikasi & telepon") {
+        dndCard = card("dnd", "Jangan ganggu", "Blokir notifikasi & telepon") {
             bg { GameMode.toggleDnd(ctx); main.post { refreshStates() } }
         }
-        recCard = card("🎥", "Rekam layar", "Maks 3 menit") {
+        recCard = card("rec", "Rekam layar", "Maks 3 menit") {
             bg {
                 if (Extras.isRecording()) {
                     Extras.stopRecord()
@@ -402,7 +521,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             background = round(cCard, 12)
             layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3)) }
-            addView(text("☀", 16f))
+            addView(iconView("sun", 20))
             addView(SeekBar(ctx).apply {
                 max = 254
                 progress = 127
@@ -418,7 +537,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             })
         }
 
-        val shot = tile("📷", "Screenshot") {
+        val shot = tile("shot", "Screenshot") {
             hidePanel()
             bg {
                 Thread.sleep(400)
@@ -426,7 +545,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 toast("Tersimpan di Pictures/GameSpace")
             }
         }
-        val diag = tile("🩺", "Diagnostik FPS") {
+        val diag = tile("diag", "Diagnostik FPS") {
             hidePanel()
             bg {
                 val txt = GameStats.debug(pkg)
@@ -437,9 +556,9 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 }
             }
         }
-        val close = tile("✖", "Tutup") { hidePanel() }
+        val close = tile("close", "Tutup") { hidePanel() }
 
-        val addFloat = tile("＋", "Tambah app") {}
+        val addFloat = tile("plus", "Tambah app") {}
 
         val tab1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -549,6 +668,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                 setOnCheckedChangeListener { _, on ->
                     if (on) selected.add(fp) else selected.remove(fp)
                     Prefs.setFloatApps(ctx, selected)
+                    rebuildDockFn?.invoke()
                 }
             })
             row.addView(Button(ctx).apply {
@@ -558,7 +678,10 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
-                setOnClickListener { launchFloat(fp) }
+                setOnClickListener {
+                    hidePanel()
+                    launchFloat(fp)
+                }
             })
             pickerRows.addView(row)
         }
@@ -587,8 +710,10 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             addView(tab2)
             addView(pickerBody)
         }
-        val cardView = ScrollView(ctx).apply {
-            background = round(cPanel, 16)
+        val maxH = dm.heightPixels - ctx.dp(72)
+        val cardView = MaxHeightScroll(ctx, maxH).apply {
+            isVerticalScrollBarEnabled = false
+            background = round(cPanel, 18)
             layoutParams = lp(cardW, LinearLayout.LayoutParams.WRAP_CONTENT)
             addView(cardBody)
         }
@@ -598,23 +723,22 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(ctx.dp(6), ctx.dp(8), ctx.dp(6), ctx.dp(8))
-            background = round(cPanel, 16)
-            layoutParams = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { rightMargin = ctx.dp(6); gravity = Gravity.CENTER_VERTICAL }
         }
-        val pm = ctx.packageManager
-        val floatApps = Prefs.floatApps(ctx).filter { it != pkg }.mapNotNull { fp ->
-            val ai = runCatching { pm.getApplicationInfo(fp, 0) }.getOrNull() ?: return@mapNotNull null
-            Triple(fp, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(fp) }.getOrNull())
-        }.sortedBy { it.second.lowercase() }.take(7)
-        if (floatApps.isEmpty()) {
-            dock.addView(text("＋", 22f).apply {
-                gravity = Gravity.CENTER
-                setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
-                setOnClickListener { showPicker() }
-            })
-        } else {
-            for ((fp, _, icon) in floatApps) {
+        val dockScroll = MaxHeightScroll(ctx, maxH).apply {
+            isVerticalScrollBarEnabled = false
+            background = round(cPanel, 18)
+            layoutParams = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { rightMargin = ctx.dp(6); gravity = Gravity.TOP }
+            addView(dock)
+        }
+        rebuildDockFn = {
+            dock.removeAllViews()
+            val pm = ctx.packageManager
+            val apps = Prefs.floatApps(ctx).filter { it != pkg }.mapNotNull { fp ->
+                val ai = runCatching { pm.getApplicationInfo(fp, 0) }.getOrNull() ?: return@mapNotNull null
+                Triple(fp, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(fp) }.getOrNull())
+            }.sortedBy { it.second.lowercase() }.take(10)
+            for ((fp, _, icon) in apps) {
                 dock.addView(ImageView(ctx).apply {
                     setImageDrawable(icon)
                     layoutParams = lp(ctx.dp(40), ctx.dp(40)).apply { setMargins(0, ctx.dp(4), 0, ctx.dp(4)) }
@@ -624,11 +748,20 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
                     }
                 })
             }
+            // tombol tambah app freeform (selalu di paling bawah, seperti Game Turbo)
+            dock.addView(LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                background = round(cCard, 20)
+                layoutParams = lp(ctx.dp(40), ctx.dp(40)).apply { setMargins(0, ctx.dp(6), 0, ctx.dp(2)) }
+                addView(iconView("plus", 20))
+                setOnClickListener { showPicker() }
+            })
         }
+        rebuildDockFn?.invoke()
 
         panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(dock)
+            addView(dockScroll)
             addView(cardView)
         }
     }
@@ -678,7 +811,12 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         refreshStates()
         try {
-            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(56)))
+            val pp = paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(8), ctx.dp(40))
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                pp.flags = pp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                pp.blurBehindRadius = 40
+            }
+            wm.addView(p, pp)
             panelShown = true
         } catch (e: Exception) {
         }
