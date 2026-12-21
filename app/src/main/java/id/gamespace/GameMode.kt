@@ -114,6 +114,8 @@ object GameMode {
             Prefs.setStr(c, "saved_policy_control", pc)
             val merged = mergeImmersiveNav(pc)
             RootShell.run("settings put global policy_control '$merged'")
+            // setting khusus ROM Lunaris/Axion (dipakai GameSpace Lunaris) - aman di ROM lain
+            RootShell.run("settings put secure ax_gaming_gesture_lock 1")
             Prefs.setBool(c, "edge_on", true)
         } else if (!on && flag) {
             for (k in EDGE_KEYS) {
@@ -132,6 +134,8 @@ object GameMode {
                 if (safe.isEmpty()) RootShell.run("settings delete global policy_control")
                 else RootShell.run("settings put global policy_control '$safe'")
             }
+            // kembalikan setting Lunaris/Axion
+            RootShell.run("settings put secure ax_gaming_gesture_lock 0")
             Prefs.setBool(c, "edge_on", false)
         }
     }
@@ -209,9 +213,13 @@ object GameMode {
         if (on && !flag) {
             val before = navMode().trim()
             Prefs.setStr(c, "saved_nav_mode", before)
+            // Hormati mode gesture user: jangan paksa pindah ke 3 tombol.
+            // Kunci gesture ditangani lockEdge() (inset 0 + immersive nav + ax_gaming_gesture_lock + blocker bawah).
+            if (before == "2" || before == "1") {
+                Prefs.setBool(c, "nav_on", true)
+                return true
+            }
             if (before != "0") Prefs.setStr(c, "saved_nav", navIdForMode(before))
-            // Paksa ke 3 tombol saat lock agar gesture pill/home benar-benar mati.
-            // Mode asli (gesture) dikembalikan saat unlock.
             val ok = setNav(NAV3)
             // anggap terkunci jika mode benar-benar 3 tombol, meski overlay name beda
             val locked = ok || navMode().trim() == "0"
