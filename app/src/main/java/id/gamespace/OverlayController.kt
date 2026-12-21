@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -117,7 +118,8 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             w, h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.START or Gravity.TOP
@@ -247,9 +249,29 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     // ---------- panel ----------
 
     fun show() {
-        val hp = paramsTop(ctx.dp(7), ctx.dp(40), 0, 0)
-        val handle = View(ctx).apply {
-            background = round(Color.argb(170, 235, 235, 235), 4)
+        val hp = paramsTop(ctx.dp(11), ctx.dp(46), 0, 0)
+        val handle = object : View(ctx) {
+            private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(195, 240, 240, 240)
+                style = Paint.Style.FILL
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val start = w * 0.34f
+                val path = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(start, 0f)
+                    cubicTo(w, h * 0.16f, w, h * 0.84f, start, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                canvas.drawPath(path, pillPaint)
+            }
+        }
+        handle.apply {
             var startRawX = 0f
             var startRawY = 0f
             var startX = 0
@@ -569,7 +591,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         refreshStates()
         try {
-            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(44)))
+            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(52)))
             panelShown = true
         } catch (e: Exception) {
         }
