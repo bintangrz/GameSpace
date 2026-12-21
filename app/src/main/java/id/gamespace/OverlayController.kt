@@ -62,11 +62,15 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var rebuildDockFn: (() -> Unit)? = null
 
     /** ScrollView yang tingginya dibatasi, supaya panel tidak melebihi layar di landscape. */
-    private class MaxHeightScroll(c: Context, private val maxH: Int) : ScrollView(c) {
+    private class MaxHeightScroll(c: Context, private val limit: () -> Int) : ScrollView(c) {
         override fun onMeasure(w: Int, h: Int) {
-            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+            // batas dihitung ULANG tiap ukur (rotasi layar bisa berubah setelah overlay dibuat)
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(limit().coerceAtLeast(200), View.MeasureSpec.AT_MOST))
         }
     }
+
+    private var cardScrollRef: ScrollView? = null
+    private var cardWidthUpdate: (() -> Unit)? = null
 
     // ---------- ikon garis (tanpa emoji) ----------
 
@@ -468,7 +472,11 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
 
         val dm = ctx.realMetrics()
         val widthDp = dm.widthPixels / dm.density
-        val cardW = (minOf(360f, widthDp * 0.82f) * dm.density).toInt()
+        fun cardWNow(): Int {
+            val m = ctx.realMetrics()
+            return (minOf(360f, m.widthPixels / m.density * 0.82f) * m.density).toInt()
+        }
+        val cardW = cardWNow()
 
         // ----- tab 1: Alat game -----
         val g = Gauge(ctx)
@@ -664,6 +672,10 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             addView(pickerBack)
             addView(pickerRows)
         }
+        var pickerBuilt = false
+        fun buildPicker() {
+        if (pickerBuilt) return
+        pickerBuilt = true
         val pmPicker = ctx.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val pickerApps = pmPicker.queryIntentActivities(launcherIntent, 0)
@@ -721,14 +733,18 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             })
             pickerRows.addView(row)
         }
+        }
 
         fun showHome() {
+            cardScrollRef?.scrollTo(0, 0)
             header.visibility = View.VISIBLE
             pickerBody.visibility = View.GONE
             select(true)
         }
 
         fun showPicker() {
+            buildPicker()
+            cardScrollRef?.scrollTo(0, 0)
             header.visibility = View.GONE
             tab1.visibility = View.GONE
             tab2.visibility = View.GONE
@@ -741,18 +757,26 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
 
         val cardBody = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(8))
+            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(8), ctx.dp(24))
             addView(header)
             addView(tab1)
             addView(tab2)
             addView(pickerBody)
         }
-        val maxH = dm.heightPixels - ctx.dp(40) - ctx.dp(20)
+        val maxH = { ctx.realMetrics().heightPixels - ctx.dp(40) - ctx.dp(20) }
         val cardView = MaxHeightScroll(ctx, maxH).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             background = round(cPanel, 18)
             layoutParams = lp(cardW, LinearLayout.LayoutParams.WRAP_CONTENT)
             addView(cardBody)
+        }
+        cardScrollRef = cardView
+        cardWidthUpdate = {
+            val lpp = cardView.layoutParams
+            lpp.width = cardWNow()
+            cardView.layoutParams = lpp
         }
 
         // ----- dock app mengambang (kiri) -----
@@ -860,6 +884,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         val p = panel ?: return
         if (panelShown) return
         refreshStates()
+        cardWidthUpdate?.invoke()
         try {
             val pp = paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(8), ctx.dp(40), focusable = true)
             wm.addView(p, pp)

@@ -103,9 +103,6 @@ class MainActivity : Activity() {
         })
 
         root.addView(section("Pengaturan"))
-        root.addView(switchRow("Game Space aktif (service)", Prefs.ENABLED, true) { on ->
-            if (on) GameMonitorService.start(this) else GameMonitorService.stop(this)
-        })
         root.addView(switchRow("Jangan Ganggu: blokir notifikasi & panggilan", Prefs.DND, true) { on ->
             if (!on) Thread { GameMode.setDnd(this, false) }.start()
         })

@@ -34,12 +34,18 @@ class GameMonitorService : Service() {
 
     private val tick = object : Runnable {
         override fun run() {
-            try {
-                poll()
-            } catch (e: Exception) {
-                // jangan sampai loop berhenti
+            val inGame = currentGame != null
+            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            // Layar mati & tidak sedang main: tidak perlu cek apa-apa (hemat baterai/panas).
+            if (inGame || pm.isInteractive) {
+                try {
+                    poll()
+                } catch (e: Exception) {
+                    // jangan sampai loop berhenti
+                }
             }
-            handler.postDelayed(this, 1000)
+            // Di dalam game: 1 dtk (FPS/statistik). Di luar game: 2,5 dtk, hanya cek app depan.
+            handler.postDelayed(this, if (currentGame != null) 1000L else 2500L)
         }
     }
 
