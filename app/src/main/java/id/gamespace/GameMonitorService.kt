@@ -69,9 +69,23 @@ class GameMonitorService : Service() {
         }
         thread = HandlerThread("gs-monitor").also { it.start() }
         handler = Handler(thread.looper)
+        // Izin + sembunyikan notifikasi lewat root, sekali tiap service mulai (tanpa setelan manual).
+        handler.post { autoSetup() }
         // Pulihkan sisa pengaturan bila service sebelumnya mati saat mode game aktif.
         handler.post { GameMode.exit(applicationContext) }
         handler.post(tick)
+    }
+
+    private fun autoSetup() {
+        val p = packageName
+        RootShell.run(
+            "appops set $p GET_USAGE_STATS allow; " +
+                "appops set $p SYSTEM_ALERT_WINDOW allow; " +
+                "cmd notification allow_dnd $p; " +
+                "dumpsys deviceidle whitelist +$p; " +
+                // Notifikasi ditolak -> status bar bersih. Service foreground tetap jalan.
+                "appops set $p POST_NOTIFICATION deny"
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

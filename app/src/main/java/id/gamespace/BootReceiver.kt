@@ -6,8 +6,11 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED && Prefs.bool(c, Prefs.ENABLED)) {
-            GameMonitorService.start(c)
+        val a = i.action
+        if ((a == Intent.ACTION_BOOT_COMPLETED || a == Intent.ACTION_MY_PACKAGE_REPLACED ||
+                a == "android.intent.action.LOCKED_BOOT_COMPLETED") && Prefs.enabled(c)
+        ) {
+            try { GameMonitorService.start(c) } catch (e: Exception) { }
         }
     }
 }

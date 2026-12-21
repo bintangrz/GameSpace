@@ -14,6 +14,9 @@ object Prefs {
     private fun sp(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences("gamespace", Context.MODE_PRIVATE)
 
+    /** Service pemantau game: AKTIF secara default, tidak perlu disetel manual. */
+    fun enabled(c: Context): Boolean = bool(c, ENABLED, true)
+
     fun bool(c: Context, k: String, def: Boolean = false): Boolean = sp(c).getBoolean(k, def)
     fun setBool(c: Context, k: String, v: Boolean) = sp(c).edit().putBoolean(k, v).apply()
 

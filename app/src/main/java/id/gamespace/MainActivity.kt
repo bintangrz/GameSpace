@@ -43,13 +43,8 @@ class MainActivity : Activity() {
         lv.adapter = adapter
         setContentView(lv)
 
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-        if (Prefs.bool(this, Prefs.ENABLED)) GameMonitorService.start(this)
+        // Service jalan otomatis; izin diberikan sendiri lewat root oleh service.
+        if (Prefs.enabled(this)) GameMonitorService.start(this)
         Thread { loadApps() }.start()
     }
 
@@ -87,7 +82,6 @@ class MainActivity : Activity() {
                     "appops set $p GET_USAGE_STATS allow; " +
                         "appops set $p SYSTEM_ALERT_WINDOW allow; " +
                         "cmd notification allow_dnd $p; " +
-                        "pm grant $p android.permission.POST_NOTIFICATIONS; " +
                         "dumpsys deviceidle whitelist +$p"
                 )
                 runOnUiThread {
@@ -109,7 +103,7 @@ class MainActivity : Activity() {
         })
 
         root.addView(section("Pengaturan"))
-        root.addView(switchRow("Game Space aktif (service)", Prefs.ENABLED, false) { on ->
+        root.addView(switchRow("Game Space aktif (service)", Prefs.ENABLED, true) { on ->
             if (on) GameMonitorService.start(this) else GameMonitorService.stop(this)
         })
         root.addView(switchRow("Jangan Ganggu: blokir notifikasi & panggilan", Prefs.DND, true) { on ->
@@ -162,14 +156,6 @@ class MainActivity : Activity() {
                     toast("Disalin. Tempel ke chat")
                 }
             }.start()
-        })
-        root.addView(button("Sembunyikan notifikasi Game Space") {
-            startActivity(
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, GameMonitorService.CHANNEL)
-            )
-            toast("Matikan saluran 'Game Space (latar)'. Service tetap jalan")
         })
 
         root.addView(section("Library game (centang = masuk mode game otomatis)"))
@@ -322,7 +308,7 @@ class MainActivity : Activity() {
                 text = "Main"
                 isAllCaps = false
                 setOnClickListener {
-                    if (Prefs.bool(this@MainActivity, Prefs.ENABLED)) {
+                    if (Prefs.enabled(this@MainActivity)) {
                         GameMonitorService.start(this@MainActivity)
                     }
                     packageManager.getLaunchIntentForPackage(a.pkg)?.let { startActivity(it) }
