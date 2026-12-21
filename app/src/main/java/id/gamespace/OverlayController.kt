@@ -466,7 +466,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         handleView = handle
         wm.addView(handle, hp)
 
-        val dm = ctx.resources.displayMetrics
+        val dm = ctx.realMetrics()
         val widthDp = dm.widthPixels / dm.density
         val cardW = (minOf(360f, widthDp * 0.82f) * dm.density).toInt()
 
@@ -747,7 +747,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             addView(tab2)
             addView(pickerBody)
         }
-        val maxH = dm.heightPixels - ctx.dp(72)
+        val maxH = dm.heightPixels - ctx.dp(40) - ctx.dp(20)
         val cardView = MaxHeightScroll(ctx, maxH).apply {
             isVerticalScrollBarEnabled = false
             background = round(cPanel, 18)
