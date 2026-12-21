@@ -39,29 +39,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var panel: View? = null
     private var panelShown = false
     private var floatControls: FloatControls? = null
-    private var blockView: View? = null
-
-    private fun showBlock() {
-        if (blockView != null) return
-        val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, ctx.dp(96),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            // tidak pakai FLAG_NOT_TOUCHABLE agar sentuhan bawah tertahan (blok home gesture)
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.BOTTOM or Gravity.START; y = 0 }
-        val v = View(ctx).apply { setBackgroundColor(Color.TRANSPARENT) }
-        try { wm.addView(v, p); blockView = v } catch (_: Exception) {}
-    }
-
-    private fun hideBlock() {
-        val v = blockView ?: return
-        try { wm.removeView(v) } catch (_: Exception) {}
-        blockView = null
-    }
-
     private var gauge: Gauge? = null
     private var cpuTxt: TextView? = null
     private var cpuFill: View? = null
@@ -71,7 +48,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var ramRest: View? = null
     private val modeViews = mutableListOf<Pair<String, TextView>>()
     private var dndCard: Card? = null
-    private var gestureCard: Card? = null
     private var recCard: Card? = null
     private val extraViews = mutableListOf<Pair<Extras.Tile, TileV>>()
 
@@ -292,7 +268,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         handleView = handle
         wm.addView(handle, hp)
-        if (GameMode.isEdgeLocked(ctx)) showBlock()
 
         val dm = ctx.resources.displayMetrics
         val cardW = minOf(ctx.dp(400), (dm.widthPixels * 0.62).toInt())
@@ -352,17 +327,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         // kartu fitur
         val cRam = card("🧹", "Bersihkan RAM", "Bebaskan memori sistem") {
             bg { GameMode.cleanRam(); toast("RAM dibersihkan") }
-        }
-        gestureCard = card("🔒", "Kunci gesture", "Cegah geser tak sengaja") {
-            bg {
-                val lock = !GameMode.isEdgeLocked(ctx)
-                GameMode.lockEdge(ctx, lock)
-                if (Prefs.bool(ctx, Prefs.NAV3, true)) {
-                    val ok = GameMode.lockNav(ctx, lock)
-                    if (!ok) toast("Gagal ganti navigasi. Tekan Pulihkan di Game Space bila perlu")
-                }
-                main.post { refreshStates() }
-            }
         }
         dndCard = card("🌙", "Jangan ganggu", "Blokir notifikasi & telepon") {
             bg { GameMode.toggleDnd(ctx); main.post { refreshStates() } }
@@ -429,7 +393,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             orientation = LinearLayout.VERTICAL
             addView(gaugeRow)
             addView(seg)
-            addView(rowOf(cRam.root, gestureCard!!.root))
+            addView(cRam.root)
             addView(rowOf(dndCard!!.root, recCard!!.root))
             addView(bright)
             addView(rowOf(shot.root, diag.root, close.root, spacer()))
@@ -558,9 +522,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             tv.background = if (id == mode) round(cAccent, 12) else null
         }
         dndCard?.let { setActive(it.root, GameMode.isDndOn(ctx)) }
-        val locked = GameMode.isEdgeLocked(ctx)
-        gestureCard?.let { setActive(it.root, locked) }
-        if (locked) showBlock() else hideBlock()
         for ((t, v) in extraViews) {
             setActive(v.root, Extras.isOn(ctx, t.id))
         }
@@ -621,7 +582,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     fun hide() {
         floatControls?.hide()
         floatControls = null
-        hideBlock()
         hidePanel()
         try {
             handleView?.let { wm.removeView(it) }

@@ -14,8 +14,6 @@ object GameMode {
     private const val GOV_GLOBS =
         "/sys/devices/system/cpu/cpufreq/policy*/scaling_governor " +
             "/sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor"
-    private const val NAV3 = "com.android.internal.systemui.navbar.threebutton"
-    private val EDGE_KEYS = listOf("back_gesture_inset_scale_left", "back_gesture_inset_scale_right")
     private val GOV_PATH_RE = Regex("^/sys/devices/system/cpu/[A-Za-z0-9_/]+$")
     private val GOV_NAME_RE = Regex("^[a-z0-9_]+$")
 
@@ -23,8 +21,6 @@ object GameMode {
     fun enter(c: Context, pkg: String) {
         if (Prefs.bool(c, Prefs.DND, true)) setDnd(c, true)
         if (Prefs.bool(c, Prefs.BOOST, true)) boost(c, pkg, true)
-        if (Prefs.bool(c, Prefs.EDGE, true)) lockEdge(c, true)
-        if (Prefs.bool(c, Prefs.NAV3, true)) lockNav(c, true)
         Extras.setGameMode(c, pkg, Extras.gameMode(c, pkg))
     }
 
@@ -32,8 +28,6 @@ object GameMode {
     fun exit(c: Context) {
         setDnd(c, false)
         boost(c, "", false)
-        lockEdge(c, false)
-        lockNav(c, false)
         Extras.restoreAll(c)
     }
 
@@ -88,166 +82,6 @@ object GameMode {
             RootShell.run("cmd power set-fixed-performance-mode-enabled false")
             Prefs.setBool(c, "boost_on", false)
         }
-    }
-
-    // ---------- Kunci gesture ----------
-
-    fun isEdgeLocked(c: Context): Boolean = Prefs.bool(c, "edge_on")
-
-    private fun mergeImmersiveNav(current: String): String {
-        val cur = if (current.isEmpty() || current == "null") "" else current.trim()
-        if (cur.contains("immersive.navigation")) return cur
-        return if (cur.isEmpty()) "immersive.navigation=*" else "$cur,immersive.navigation=*"
-    }
-
-    /** Kunci gesture total: matikan swipe-back tepi + sembunyikan nav bar (blok back/home/recents). */
-    @Synchronized
-    fun lockEdge(c: Context, on: Boolean) {
-        val flag = Prefs.bool(c, "edge_on")
-        if (on && !flag) {
-            for (k in EDGE_KEYS) {
-                Prefs.setStr(c, "saved_$k", RootShell.run("settings get secure $k"))
-                RootShell.run("settings put secure $k 0")
-            }
-            // sembunyikan navigation bar agar home/back/recents tidak bisa dipicu
-            val pc = RootShell.run("settings get global policy_control").trim()
-            Prefs.setStr(c, "saved_policy_control", pc)
-            val merged = mergeImmersiveNav(pc)
-            RootShell.run("settings put global policy_control '$merged'")
-            // setting khusus ROM Lunaris/Axion (dipakai GameSpace Lunaris) - aman di ROM lain
-            RootShell.run("settings put secure ax_gaming_gesture_lock 1")
-            Prefs.setBool(c, "edge_on", true)
-        } else if (!on && flag) {
-            for (k in EDGE_KEYS) {
-                val v = Prefs.str(c, "saved_$k")
-                if (v.isNullOrEmpty() || v == "null") {
-                    RootShell.run("settings delete secure $k")
-                } else if (Regex("^[0-9.]+$").matches(v)) {
-                    RootShell.run("settings put secure $k $v")
-                }
-            }
-            val pc = Prefs.str(c, "saved_policy_control")
-            if (pc.isNullOrEmpty() || pc == "null") {
-                RootShell.run("settings delete global policy_control")
-            } else {
-                val safe = pc.replace(Regex("[^a-zA-Z0-9_.,:=*\\-]"), "")
-                if (safe.isEmpty()) RootShell.run("settings delete global policy_control")
-                else RootShell.run("settings put global policy_control '$safe'")
-            }
-            // kembalikan setting Lunaris/Axion
-            RootShell.run("settings put secure ax_gaming_gesture_lock 0")
-            Prefs.setBool(c, "edge_on", false)
-        }
-    }
-
-    private const val NAV_GESTURAL = "com.android.internal.systemui.navbar.gestural"
-    private const val NAV_2BTN = "com.android.internal.systemui.navbar.twobutton"
-
-    /** Mode navigasi: "0" = 3 tombol, "1" = 2 tombol, "2" = gesture. */
-    fun navMode(): String = RootShell.run("settings get secure navigation_mode").trim()
-
-    /** Navigasi yang sedang aktif (nama overlay), atau "?" bila tidak terbaca. */
-    fun currentNav(): String =
-        RootShell.run("cmd overlay list | grep navbar").lines()
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("[x]") }
-            ?.removePrefix("[x]")?.trim() ?: "?"
-
-
-    private fun navIdForMode(mode: String): String = when (mode.trim()) {
-        "0" -> NAV3
-        "1" -> NAV_2BTN
-        else -> NAV_GESTURAL
-    }
-
-    private fun navIdsForMode(mode: String): List<String> = when (mode.trim()) {
-        "0" -> listOf(NAV3, "com.android.internal.systemui.navbar.three_button")
-        "1" -> listOf(NAV_2BTN)
-        else -> listOf(NAV_GESTURAL)
-    }
-
-    /** Aktifkan overlay navigasi [id]; coba beberapa format perintah dan cek hasilnya. */
-    private fun setNav(id: String): Boolean {
-        val want = when (id) {
-            NAV3, "com.android.internal.systemui.navbar.three_button" -> "0"
-            NAV_2BTN -> "1"
-            else -> "2"
-        }
-        val ids = when (want) {
-            "0" -> listOf(id, NAV3, "com.android.internal.systemui.navbar.three_button").distinct()
-            "1" -> listOf(id, NAV_2BTN).distinct()
-            else -> listOf(id, NAV_GESTURAL).distinct()
-        }
-        // paksa juga navigation_mode langsung (lebih keras daripada overlay saja)
-        RootShell.run("settings put secure navigation_mode $want")
-        for (target in ids) {
-            val cmds = listOf(
-                "cmd overlay enable-exclusive --category $target",
-                "cmd overlay enable-exclusive --user 0 --category $target",
-                "cmd overlay enable --user 0 $target",
-                "cmd overlay set-priority $target highest"
-            )
-            for (cmd in cmds) {
-                RootShell.run(cmd)
-                for (i in 0 until 3) {
-                    Thread.sleep(250)
-                    val curMode = navMode()
-                    val curNav = currentNav()
-                    if (curMode == want || ids.any { curNav == it }) return true
-                }
-            }
-        }
-        // fallback: set mode lagi lalu cek
-        RootShell.run("settings put secure navigation_mode $want")
-        Thread.sleep(300)
-        return navMode() == want
-    }
-
-    /**
-     * Pindah ke navigasi 3 tombol selama main: tombol home/recents tersembunyi di game layar penuh,
-     * jadi swipe tidak sengaja tidak bisa keluar dari game. Mengembalikan false bila gagal berpindah.
-     */
-    @Synchronized
-    fun lockNav(c: Context, on: Boolean): Boolean {
-        val flag = Prefs.bool(c, "nav_on")
-        if (on && !flag) {
-            val before = navMode().trim()
-            Prefs.setStr(c, "saved_nav_mode", before)
-            // Hormati mode gesture user: jangan paksa pindah ke 3 tombol.
-            // Kunci gesture ditangani lockEdge() (inset 0 + immersive nav + ax_gaming_gesture_lock + blocker bawah).
-            if (before == "2" || before == "1") {
-                Prefs.setBool(c, "nav_on", true)
-                return true
-            }
-            if (before != "0") Prefs.setStr(c, "saved_nav", navIdForMode(before))
-            val ok = setNav(NAV3)
-            // anggap terkunci jika mode benar-benar 3 tombol, meski overlay name beda
-            val locked = ok || navMode().trim() == "0"
-            if (locked) Prefs.setBool(c, "nav_on", true)
-            return locked
-        } else if (!on && flag) {
-            val savedMode = Prefs.str(c, "saved_nav_mode")?.trim()
-            val saved = Prefs.str(c, "saved_nav")
-            val target = when {
-                savedMode == "0" -> NAV3
-                saved != null && ID_RE.matches(saved) -> saved
-                savedMode == "1" -> NAV_2BTN
-                else -> NAV_GESTURAL
-            }
-            val ok = setNav(target)
-            val restored = ok || navMode().trim() != "0" || savedMode == "0"
-            if (restored) Prefs.setBool(c, "nav_on", false)
-            return restored
-        }
-        return true
-    }
-
-    /** Tombol darurat: kembalikan navigasi gesture apa pun kondisinya. */
-    @Synchronized
-    fun forceGestureNav(c: Context): String {
-        setNav(NAV_GESTURAL)
-        Prefs.setBool(c, "nav_on", false)
-        return currentNav()
     }
 
     // ---------- Jendela mengambang (freeform, root) ----------

@@ -7,8 +7,6 @@ object Prefs {
     const val ENABLED = "enabled"
     const val DND = "opt_dnd"
     const val BOOST = "opt_boost"
-    const val EDGE = "opt_edge"
-    const val NAV3 = "opt_nav3"
     const val OVERLAY = "opt_overlay"
     const val GAMES_INIT = "games_init"
     private const val GAMES = "games"

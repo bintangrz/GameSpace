@@ -118,12 +118,6 @@ class MainActivity : Activity() {
         root.addView(switchRow("Boost performa (bersihkan RAM, governor)", Prefs.BOOST, true) { on ->
             if (!on) Thread { GameMode.boost(this, "", false) }.start()
         })
-        root.addView(switchRow("Kunci gesture (blok back/home/recents)", Prefs.EDGE, true) { on ->
-            if (!on) Thread { GameMode.lockEdge(this, false) }.start()
-        })
-        root.addView(switchRow("Kunci home/recents (pakai 3 tombol selama main)", Prefs.NAV3, true) { on ->
-            if (!on) Thread { GameMode.lockNav(this, false) }.start()
-        })
         root.addView(switchRow("Sidebar overlay saat main", Prefs.OVERLAY, true))
 
         root.addView(section("Jendela mengambang"))
@@ -155,8 +149,7 @@ class MainActivity : Activity() {
         root.addView(button("Pulihkan pengaturan (reset mode game)") {
             Thread {
                 GameMode.exit(this)
-                val nav = GameMode.currentNav().substringAfterLast('.')
-                runOnUiThread { toast("Dipulihkan. Navigasi aktif: $nav") }
+                runOnUiThread { toast("Dipulihkan") }
             }.start()
         })
         root.addView(button("Diagnostik freeform (salin ke clipboard)") {
@@ -176,12 +169,6 @@ class MainActivity : Activity() {
                     .putExtra(Settings.EXTRA_CHANNEL_ID, GameMonitorService.CHANNEL)
             )
             toast("Matikan saluran 'Game Space (latar)'. Service tetap jalan")
-        })
-        root.addView(button("Kembalikan navigasi gesture (darurat)") {
-            Thread {
-                val nav = GameMode.forceGestureNav(this).substringAfterLast('.')
-                runOnUiThread { toast("Navigasi aktif: $nav") }
-            }.start()
         })
 
         root.addView(section("Library game (centang = masuk mode game otomatis)"))
