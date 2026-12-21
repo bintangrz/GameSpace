@@ -123,6 +123,17 @@ class GameMonitorService : Service() {
         GameMode.enter(this, pkg)
         currentGame = pkg
         outCount = 0
+        // Buka otomatis app freeform yang sudah dipilih, tanpa menimpa game yang sedang jalan
+        if (Prefs.bool(this, Prefs.AUTO_FLOAT, true)) {
+            Thread {
+                try {
+                    for (fp in Prefs.floatApps(this).filter { it != pkg }) {
+                        try { GameMode.launchFloating(this, fp) } catch (_: Exception) {}
+                        Thread.sleep(900)
+                    }
+                } catch (_: Exception) {}
+            }.start()
+        }
         if (Prefs.bool(this, Prefs.OVERLAY, true) && Settings.canDrawOverlays(this)) {
             main.post {
                 try {

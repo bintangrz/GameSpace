@@ -112,6 +112,19 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             this.x = x
         }
 
+    private fun paramsTop(w: Int, h: Int, x: Int, y: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            w, h,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.START or Gravity.TOP
+            this.x = x
+            this.y = y
+        }
+
     private fun round(color: Int, radiusDp: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
@@ -234,31 +247,42 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     // ---------- panel ----------
 
     fun show() {
-        val hp = params(ctx.dp(7), ctx.dp(40), 0)
+        val hp = paramsTop(ctx.dp(7), ctx.dp(40), 0, 0)
         val handle = View(ctx).apply {
             background = round(Color.argb(170, 235, 235, 235), 4)
-            var downRawY = 0f
+            var startRawX = 0f
+            var startRawY = 0f
+            var startX = 0
             var startY = 0
-            var moved = false
+            var swiped = false
+            var dragged = false
             setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
-                        downRawY = e.rawY
+                        startRawX = e.rawX
+                        startRawY = e.rawY
+                        startX = hp.x
                         startY = hp.y
-                        moved = false
+                        swiped = false
+                        dragged = false
                         true
                     }
                     android.view.MotionEvent.ACTION_MOVE -> {
-                        val dy = (e.rawY - downRawY).toInt()
-                        if (kotlin.math.abs(dy) > ctx.dp(4)) moved = true
-                        if (moved) {
+                        val dx = (e.rawX - startRawX).toInt()
+                        val dy = (e.rawY - startRawY).toInt()
+                        // geser dari kiri ke dalam (kanan) = buka panel ala HyperOS
+                        if (!dragged && dx > ctx.dp(28) && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                            swiped = true
+                            showPanel()
+                        } else if (!swiped && kotlin.math.abs(dy) > ctx.dp(4)) {
+                            dragged = true
                             hp.y = startY + dy
                             try { wm.updateViewLayout(v, hp) } catch (_: Exception) {}
                         }
                         true
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        if (!moved && e.actionMasked == android.view.MotionEvent.ACTION_UP) v.performClick()
+                        if (!swiped && !dragged && e.actionMasked == android.view.MotionEvent.ACTION_UP) v.performClick()
                         true
                     }
                     else -> false
@@ -545,7 +569,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         refreshStates()
         try {
-            wm.addView(p, params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(18)))
+            wm.addView(p, paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, 0, ctx.dp(44)))
             panelShown = true
         } catch (e: Exception) {
         }
