@@ -35,7 +35,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private val main = Handler(Looper.getMainLooper())
 
     private val cCard = Color.argb(235, 58, 60, 68)
-    private val cPanel = Color.argb(212, 26, 28, 34)
+    private val cPanel = Color.argb(240, 26, 28, 34)
     private val cAccent = Color.rgb(222, 38, 30)
     private val cActive = Color.rgb(150, 38, 34)
 
@@ -862,10 +862,6 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         refreshStates()
         try {
             val pp = paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(8), ctx.dp(40), focusable = true)
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                pp.flags = pp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                pp.blurBehindRadius = 40
-            }
             wm.addView(p, pp)
             panelShown = true
         } catch (e: Exception) {
