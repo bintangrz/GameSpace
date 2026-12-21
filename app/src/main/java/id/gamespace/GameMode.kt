@@ -66,8 +66,7 @@ object GameMode {
         if (on && !flag) {
             Prefs.setStr(c, "saved_pkg", pkg)
             cleanRam()
-            // gunakan game mode sistem (lebih aman/tidak memaksa CPU max seperti governor performance)
-            if (ID_RE.matches(pkg)) RootShell.run("cmd game mode performance $pkg")
+            // mode game (standar/performa/hemat) diatur terpisah oleh Extras.setGameMode, default Standar
             Prefs.setBool(c, "boost_on", true)
         } else if (!on && flag) {
             // pulihkan sisa state lama (kalau versi sebelumnya sempat menyimpan governor/fixed-perf)

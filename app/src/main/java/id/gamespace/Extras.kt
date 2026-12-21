@@ -119,11 +119,12 @@ object Extras {
 
     val modes = listOf("standard" to "Standar", "performance" to "Performa", "battery" to "Hemat baterai")
 
-    fun gameMode(c: Context, pkg: String): String = Prefs.str(c, "gm_$pkg") ?: "performance"
+    fun gameMode(c: Context, pkg: String): String = Prefs.str(c, "gm_$pkg") ?: "standard"
 
     fun setGameMode(c: Context, pkg: String, mode: String) {
         if (!PKG_RE.matches(pkg) || modes.none { it.first == mode }) return
         Prefs.setStr(c, "gm_$pkg", mode)
+        Prefs.setStr(c, "gm_active", pkg)
         RootShell.run("cmd game mode $mode $pkg")
     }
 
@@ -159,6 +160,11 @@ object Extras {
     fun restoreAll(c: Context) {
         for (t in tiles) if (isOn(c, t.id)) set(c, t.id, false)
         restoreBrightness(c)
+        // kembalikan mode game sistem ke Standar setelah keluar game
+        Prefs.str(c, "gm_active")?.let {
+            if (PKG_RE.matches(it)) RootShell.run("cmd game mode standard $it")
+            Prefs.setStr(c, "gm_active", null)
+        }
         if (isRecording()) stopRecord()
     }
 }

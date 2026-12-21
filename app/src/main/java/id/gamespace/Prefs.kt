@@ -8,7 +8,6 @@ object Prefs {
     const val DND = "opt_dnd"
     const val BOOST = "opt_boost"
     const val OVERLAY = "opt_overlay"
-    const val AUTO_FLOAT = "auto_float"
     const val GAMES_INIT = "games_init"
     private const val GAMES = "games"
 
