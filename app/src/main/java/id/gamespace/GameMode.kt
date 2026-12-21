@@ -70,17 +70,13 @@ object GameMode {
     fun boost(c: Context, pkg: String, on: Boolean) {
         val flag = Prefs.bool(c, "boost_on")
         if (on && !flag) {
-            val saved = RootShell.run(
-                "for f in $GOV_GLOBS; do [ -f \$f ] && echo \"\$f \$(cat \$f)\"; done"
-            )
-            Prefs.setStr(c, "saved_gov", saved)
             Prefs.setStr(c, "saved_pkg", pkg)
             cleanRam()
-            RootShell.run("for f in $GOV_GLOBS; do [ -f \$f ] && echo performance > \$f; done")
+            // gunakan game mode sistem (lebih aman/tidak memaksa CPU max seperti governor performance)
             if (ID_RE.matches(pkg)) RootShell.run("cmd game mode performance $pkg")
-            RootShell.run("cmd power set-fixed-performance-mode-enabled true")
             Prefs.setBool(c, "boost_on", true)
         } else if (!on && flag) {
+            // pulihkan sisa state lama (kalau versi sebelumnya sempat menyimpan governor/fixed-perf)
             Prefs.str(c, "saved_gov")?.lines()?.forEach { line ->
                 val p = line.trim().split(" ")
                 if (p.size == 2 && GOV_PATH_RE.matches(p[0]) && GOV_NAME_RE.matches(p[1])) {
@@ -146,40 +142,54 @@ object GameMode {
     /** Mode navigasi: "0" = 3 tombol, "1" = 2 tombol, "2" = gesture. */
     fun navMode(): String = RootShell.run("settings get secure navigation_mode").trim()
 
-    private fun navIdForMode(mode: String): String = when (mode) {
+
+    private fun navIdForMode(mode: String): String = when (mode.trim()) {
         "0" -> NAV3
         "1" -> NAV_2BTN
         else -> NAV_GESTURAL
     }
 
-    /** Navigasi yang sedang aktif (nama overlay), atau "?" bila tidak terbaca. */
-    fun currentNav(): String =
-        RootShell.run("cmd overlay list | grep navbar").lines()
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("[x]") }
-            ?.removePrefix("[x]")?.trim() ?: "?"
+    private fun navIdsForMode(mode: String): List<String> = when (mode.trim()) {
+        "0" -> listOf(NAV3, "com.android.internal.systemui.navbar.three_button")
+        "1" -> listOf(NAV_2BTN)
+        else -> listOf(NAV_GESTURAL)
+    }
 
     /** Aktifkan overlay navigasi [id]; coba beberapa format perintah dan cek hasilnya. */
     private fun setNav(id: String): Boolean {
-        if (!ID_RE.matches(id)) return false
         val want = when (id) {
-            NAV3 -> "0"
+            NAV3, "com.android.internal.systemui.navbar.three_button" -> "0"
             NAV_2BTN -> "1"
             else -> "2"
         }
-        val cmds = listOf(
-            "cmd overlay enable-exclusive --category $id",
-            "cmd overlay enable-exclusive --user 0 --category $id",
-            "cmd overlay enable --user 0 $id"
-        )
-        for (cmd in cmds) {
-            RootShell.run(cmd)
-            for (i in 0 until 4) {
-                Thread.sleep(300)
-                if (navMode() == want || currentNav() == id) return true
+        val ids = when (want) {
+            "0" -> listOf(id, NAV3, "com.android.internal.systemui.navbar.three_button").distinct()
+            "1" -> listOf(id, NAV_2BTN).distinct()
+            else -> listOf(id, NAV_GESTURAL).distinct()
+        }
+        // paksa juga navigation_mode langsung (lebih keras daripada overlay saja)
+        RootShell.run("settings put secure navigation_mode $want")
+        for (target in ids) {
+            val cmds = listOf(
+                "cmd overlay enable-exclusive --category $target",
+                "cmd overlay enable-exclusive --user 0 --category $target",
+                "cmd overlay enable --user 0 $target",
+                "cmd overlay set-priority $target highest"
+            )
+            for (cmd in cmds) {
+                RootShell.run(cmd)
+                for (i in 0 until 3) {
+                    Thread.sleep(250)
+                    val curMode = navMode()
+                    val curNav = currentNav()
+                    if (curMode == want || ids.any { curNav == it }) return true
+                }
             }
         }
-        return false
+        // fallback: set mode lagi lalu cek
+        RootShell.run("settings put secure navigation_mode $want")
+        Thread.sleep(300)
+        return navMode() == want
     }
 
     /**
@@ -190,18 +200,27 @@ object GameMode {
     fun lockNav(c: Context, on: Boolean): Boolean {
         val flag = Prefs.bool(c, "nav_on")
         if (on && !flag) {
-            val before = navMode()
-            if (before == "0") return true // sudah 3 tombol, tidak ada yang perlu dipulihkan
-            Prefs.setStr(c, "saved_nav", navIdForMode(before))
+            val before = navMode().trim()
+            Prefs.setStr(c, "saved_nav_mode", before)
+            if (before != "0") Prefs.setStr(c, "saved_nav", navIdForMode(before))
             val ok = setNav(NAV3)
-            if (ok) Prefs.setBool(c, "nav_on", true)
-            return ok
+            // anggap terkunci jika mode benar-benar 3 tombol, meski overlay name beda
+            val locked = ok || navMode().trim() == "0"
+            if (locked) Prefs.setBool(c, "nav_on", true)
+            return locked
         } else if (!on && flag) {
+            val savedMode = Prefs.str(c, "saved_nav_mode")?.trim()
             val saved = Prefs.str(c, "saved_nav")
-            val target = if (saved != null && ID_RE.matches(saved)) saved else NAV_GESTURAL
+            val target = when {
+                savedMode == "0" -> NAV3
+                saved != null && ID_RE.matches(saved) -> saved
+                savedMode == "1" -> NAV_2BTN
+                else -> NAV_GESTURAL
+            }
             val ok = setNav(target)
-            if (ok) Prefs.setBool(c, "nav_on", false)
-            return ok
+            val restored = ok || navMode().trim() != "0" || savedMode == "0"
+            if (restored) Prefs.setBool(c, "nav_on", false)
+            return restored
         }
         return true
     }

@@ -8,7 +8,7 @@ Tanpa dependency, murni Kotlin + View bawaan Android. minSdk 26, targetSdk 34.
 - **Auto-launch mode**: begitu game di library terbuka (dari mana pun), mode game aktif. Keluar otomatis ±3 detik setelah game ditinggalkan.
 - **Sidebar overlay**: pegangan tipis di tepi kiri, ketuk untuk buka panel: FPS, suhu CPU/baterai, RAM, toggle DND, kunci gesture, bersihkan RAM, screenshot.
 - **Jangan Ganggu**: notifikasi dan panggilan diblokir (alarm tetap bunyi), pengaturan lama dipulihkan setelah keluar.
-- **Boost performa**: `am kill-all` + drop caches, CPU governor ke `performance`, `cmd game mode performance`, fixed performance mode. Semua dipulihkan saat keluar.
+- **Boost performa**: `am kill-all` + drop caches, dan `cmd game mode performance` (mode game sistem). Tidak memaksa governor/fixed-performance agar HP tidak cepat panas. Semua dipulihkan saat keluar.
 - **Kunci gesture**:
   - *Gesture tepi*: area swipe-back di tepi dikecilkan jadi 0 (`back_gesture_inset_scale_*`).
   - *Gesture total*: pindah ke navigasi 3 tombol selama main, lalu kembali ke mode semula.
