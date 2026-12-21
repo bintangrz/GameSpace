@@ -45,6 +45,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
     private var floatControls: FloatControls? = null
     private var gauge: Gauge? = null
     private var pillFps: Int? = null
+    private var onBack: (() -> Unit)? = null
     private var cpuTxt: TextView? = null
     private var cpuFill: View? = null
     private var cpuRest: View? = null
@@ -238,11 +239,11 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
             this.x = x
         }
 
-    private fun paramsTop(w: Int, h: Int, x: Int, y: Int): WindowManager.LayoutParams =
+    private fun paramsTop(w: Int, h: Int, x: Int, y: Int, focusable: Boolean = false): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             w, h,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            (if (focusable) WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -640,7 +641,14 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         tabA.setOnClickListener { select(true) }
         tabB.setOnClickListener { select(false) }
         select(true)
-        val header = rowOf(tabA, tabB).apply {
+        val closeX = LinearLayout(ctx).apply {
+            gravity = Gravity.CENTER
+            layoutParams = lp(ctx.dp(38), ctx.dp(32))
+            background = round(cCard, 16)
+            addView(iconView("close", 16))
+            setOnClickListener { hidePanel() }
+        }
+        val header = rowOf(tabA, tabB, closeX).apply {
             layoutParams = lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = ctx.dp(6) }
         }
@@ -728,6 +736,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
 
         pickerBack.setOnClickListener { showHome() }
+        onBack = { if (pickerBody.visibility == View.VISIBLE) showHome() else hidePanel() }
         floatCard.root.setOnClickListener { showPicker() }
 
         val cardBody = LinearLayout(ctx).apply {
@@ -787,8 +796,21 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         rebuildDockFn?.invoke()
 
-        panel = LinearLayout(ctx).apply {
+        panel = object : LinearLayout(ctx) {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                    if (event.action == android.view.KeyEvent.ACTION_UP) onBack?.invoke()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
+            // ketuk di luar panel (di game) = tutup
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) hidePanel()
+                false
+            }
             addView(dockScroll)
             addView(cardView)
         }
@@ -839,7 +861,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         if (panelShown) return
         refreshStates()
         try {
-            val pp = paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(8), ctx.dp(40))
+            val pp = paramsTop(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, ctx.dp(8), ctx.dp(40), focusable = true)
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 pp.flags = pp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
                 pp.blurBehindRadius = 40

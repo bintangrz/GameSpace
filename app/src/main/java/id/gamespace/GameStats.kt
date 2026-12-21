@@ -11,6 +11,12 @@ object GameStats {
     private var layer: String? = null
     private var layerPkg: String? = null
     private var fpsFails = 0
+    private var useTs = false            // latency kosong di ROM ini -> pakai TimeStats saja
+    private var lastFpsAt = 0L
+    private var lastFpsStr = "-"
+    private var lastFpsPkg: String? = null
+    private var lastTempAt = 0L
+    private var lastTemp = 0.0
 
     fun read(c: Context, pkg: String): String {
         val bi = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -24,7 +30,12 @@ object GameStats {
         val freeMb = mi.availMem / 1048576
         val totalMb = mi.totalMem / 1048576
 
-        val cpu = cpuTemp()
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastTempAt >= 5000) { // suhu cukup dicek tiap 5 detik
+            lastTemp = cpuTemp()
+            lastTempAt = nowMs
+        }
+        val cpu = lastTemp
         val cpuS = if (cpu > 0) "${cpu.toInt()}°C" else "-"
         val batPct = if (pct >= 0) "$pct%" else "-"
         val batT = String.format("%.1f", batTemp)
@@ -105,12 +116,24 @@ object GameStats {
 
     /** FPS dari SurfaceFlinger. Bila gagal, tampilkan alasan singkat supaya mudah dilaporkan. */
     private fun fps(pkg: String): String {
+        val nowMs = System.currentTimeMillis()
+        if (lastFpsPkg == pkg && nowMs - lastFpsAt < 2000) return lastFpsStr // sampel tiap 2 detik
+        lastFpsPkg = pkg
+        lastFpsAt = nowMs
+        lastFpsStr = fpsCompute(pkg)
+        return lastFpsStr
+    }
+
+    private fun fpsCompute(pkg: String): String {
         if (!ID_RE.matches(pkg)) return "-"
         if (layerPkg != pkg) {
             layer = null
             layerPkg = pkg
             fpsFails = 0
+            useTs = false
+            tsLast.clear()
         }
+        if (useTs) return fallbackFps("ts")
         if (layer == null) {
             val cands = candidates(pkg)
             if (cands.isEmpty()) return fallbackFps("no layer")
@@ -123,6 +146,11 @@ object GameStats {
                     bestN = n
                     best = c
                 }
+            }
+            if (bestN <= 0) {
+                // --latency tidak memberi frame (Android 17): jangan pindai ulang tiap detik
+                useTs = true
+                return fallbackFps("ts")
             }
             layer = best
         }
@@ -145,7 +173,7 @@ object GameStats {
             RootShell.runStats("dumpsys SurfaceFlinger --timestats -enable")
             tsEnabled = true
         }
-        val out = RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60")
+        val out = RootShell.runStats("dumpsys SurfaceFlinger --timestats -dump -maxlayers 60 | grep -F -A3 '$pkg'")
         val res = LinkedHashMap<String, Long>()
         var cur: String? = null
         for (raw in out.lines()) {
