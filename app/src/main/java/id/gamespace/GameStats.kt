@@ -11,7 +11,8 @@ object GameStats {
     private var layer: String? = null
     private var layerPkg: String? = null
     private var fpsFails = 0
-    private var useTs = false            // latency kosong di ROM ini -> pakai TimeStats saja
+    private var lastScanAt = 0L
+    private var lastScanFailed = false
     private var lastFpsAt = 0L
     private var lastFpsStr = "-"
     private var lastFpsPkg: String? = null
@@ -130,29 +131,33 @@ object GameStats {
             layer = null
             layerPkg = pkg
             fpsFails = 0
-            useTs = false
+            lastScanFailed = false
             tsLast.clear()
         }
-        if (useTs) return fallbackFps("ts")
         if (layer == null) {
+            // pindai ulang paling cepat tiap 6 detik bila belum ada layer yang memberi frame
+            val nowMs = System.currentTimeMillis()
+            if (lastScanFailed && nowMs - lastScanAt < 6000) return fallbackFps("wait")
+            lastScanAt = nowMs
             val cands = candidates(pkg)
-            if (cands.isEmpty()) return fallbackFps("no layer")
-            var best = cands.first()
-            var bestN = -1
-            for (c in cands.take(12)) {
-                val t = frameTimes(c)
-                val n = if (t.isEmpty()) 0 else t.count { it >= t.last() - 1_000_000_000L }
-                if (n > bestN) {
-                    bestN = n
-                    best = c
+            if (cands.isEmpty()) {
+                lastScanFailed = true
+                return fallbackFps("no layer")
+            }
+            // berhenti di kandidat pertama yang punya data frame (biasanya SurfaceView BLAST)
+            var found: String? = null
+            for (c in cands.take(10)) {
+                if (frameTimes(c).size >= 2) {
+                    found = c
+                    break
                 }
             }
-            if (bestN <= 0) {
-                // --latency tidak memberi frame (Android 17): jangan pindai ulang tiap detik
-                useTs = true
-                return fallbackFps("ts")
+            if (found == null) {
+                lastScanFailed = true
+                return fallbackFps("no data")
             }
-            layer = best
+            lastScanFailed = false
+            layer = found
         }
         val l = layer ?: return fallbackFps("no layer")
         val f = calc(frameTimes(l))
