@@ -439,7 +439,7 @@ class OverlayController(private val ctx: Context, private val pkg: String) {
         }
         val close = tile("✖", "Tutup") { hidePanel() }
 
-        val addFloat = tile("＋", "Tambah app", "Pilih freeform saat main") {}
+        val addFloat = tile("＋", "Tambah app") {}
 
         val tab1 = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
